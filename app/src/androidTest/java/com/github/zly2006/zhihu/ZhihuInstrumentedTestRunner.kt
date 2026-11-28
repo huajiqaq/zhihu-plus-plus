@@ -17,11 +17,27 @@
 
 package com.github.zly2006.zhihu
 
+import android.app.Application
+import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import androidx.test.runner.AndroidJUnitRunner
 import com.github.zly2006.zhihu.test.InstrumentedTestEnvironment
 
+class ZhihuInstrumentedTestApplication : ZhihuApplication() {
+    val environment = InstrumentedTestEnvironment()
+    override val zhihuAccountStore get() = environment.accountStore
+}
+
 class ZhihuInstrumentedTestRunner : AndroidJUnitRunner() {
+    private lateinit var application: ZhihuInstrumentedTestApplication
+    private var testArguments: Bundle? = null
+
+    override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
+        super.newApplication(cl, ZhihuInstrumentedTestApplication::class.java.name, context).also {
+            application = it as ZhihuInstrumentedTestApplication
+        }
+
     override fun onCreate(arguments: Bundle) {
         if (!arguments.containsKey(TEST_TIMEOUT_ARGUMENT)) {
             arguments.putString(TEST_TIMEOUT_ARGUMENT, DEFAULT_TEST_TIMEOUT_MILLIS.toString())
@@ -38,13 +54,25 @@ class ZhihuInstrumentedTestRunner : AndroidJUnitRunner() {
         listenerNames += timingListenerName
         arguments.putString(TEST_LISTENER_ARGUMENT, listenerNames.joinToString(","))
 
-        InstrumentedTestEnvironment.configureFromArguments(arguments)
+        testArguments = Bundle(arguments)
         super.onCreate(arguments)
     }
 
-    override fun onStart() {
-        InstrumentedTestEnvironment.reseed(targetContext)
-        super.onStart()
+    override fun callApplicationOnCreate(app: Application) {
+        // 先建立测试 Application 自己的账号根对象，后台入口不能先打开生产存储。
+        application.environment.configureFromArguments(testArguments)
+        application.environment.reseed(app)
+        super.callApplicationOnCreate(app)
+    }
+
+    override fun finish(resultCode: Int, results: Bundle?) {
+        try {
+            if (::application.isInitialized) application.environment.close()
+        } catch (error: Exception) {
+            Log.e("ZHPP_TEST", "关闭设备测试账号根对象失败", error)
+        } finally {
+            super.finish(resultCode, results)
+        }
     }
 
     private companion object {

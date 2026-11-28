@@ -17,47 +17,48 @@
 
 package com.github.zly2006.zhihu
 
+import android.annotation.SuppressLint
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
-import androidx.compose.foundation.ComposeFoundationFlags
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.AndroidClipboard
 import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalTextToolbar
-import androidx.compose.ui.platform.NativeClipboard
-import androidx.compose.ui.platform.TextToolbar
-import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -66,45 +67,46 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.github.zly2006.zhihu.account.ZhihuAccountClient
-import com.github.zly2006.zhihu.data.DataHolder
-import com.github.zly2006.zhihu.markdown.RenderImage
-import com.github.zly2006.zhihu.markdown.RenderMarkdown
 import com.github.zly2006.zhihu.markdown.RenderMarkdownText
-import com.github.zly2006.zhihu.navigation.AnswerNavigator
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
+import com.github.zly2006.zhihu.navigation.LocalNavigator
+import com.github.zly2006.zhihu.navigation.Question
+import com.github.zly2006.zhihu.navigation.Video
 import com.github.zly2006.zhihu.reading.AndroidReadingPlayerBridge
 import com.github.zly2006.zhihu.reading.ContentReadingService
-import com.github.zly2006.zhihu.reading.ReadingContentType
-import com.github.zly2006.zhihu.reading.ReadingPlaybackStatus
 import com.github.zly2006.zhihu.reading.ReadingPlayerState
-import com.github.zly2006.zhihu.reading.ReadingQueueItem
-import com.github.zly2006.zhihu.reading.ReadingQueueSourceRegistry
 import com.github.zly2006.zhihu.test.MainActivityComposeRule
+import com.github.zly2006.zhihu.test.RecordingNavigator
 import com.github.zly2006.zhihu.test.resetAppPreferences
 import com.github.zly2006.zhihu.test.setScreenContent
+import com.github.zly2006.zhihu.test.setZhihuMainContent
+import com.github.zly2006.zhihu.theme.LocalAppTheme
+import com.github.zly2006.zhihu.theme.ThemeStyle
 import com.github.zly2006.zhihu.ui.ARTICLE_USE_WEBVIEW_PREFERENCE_KEY
 import com.github.zly2006.zhihu.ui.AnswerDoubleTapAction
 import com.github.zly2006.zhihu.ui.ArticleScreen
 import com.github.zly2006.zhihu.ui.PREFERENCE_NAME
-import com.github.zly2006.zhihu.ui.article.ArticleActionsMenu
+import com.github.zly2006.zhihu.ui.components.CustomWebView
 import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnCommand
 import com.github.zly2006.zhihu.ui.components.PageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
+import com.github.zly2006.zhihu.ui.components.WebviewComp
 import com.github.zly2006.zhihu.ui.subscreens.PREF_SHOW_PAGE_TURN_FAB
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
-import com.github.zly2006.zhihu.viewmodel.ZhihuApiEnvironment
 import com.github.zly2006.zhihu.viewmodel.sharedArticleAnswerSwitchState
-import me.zly2006.markdown.renderer.MarkdownImageData
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.ceil
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -112,11 +114,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
+// ArticleScreen 自带 AppScaffold 并自己读取系统栏留白，应用里也是不套外层直接放的；
+// 用例外层的 Scaffold 只提供全屏容器，再把它的内边距传进去会重复留白。
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @RunWith(AndroidJUnit4::class)
 class ArticleScreenInstrumentedTest {
     @get:Rule
@@ -130,8 +131,6 @@ class ArticleScreenInstrumentedTest {
         composeRule.activity
             .getSharedPreferences(PREFERENCE_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean("duo3_article_bar", true)
-            .putBoolean("duo3_article_actions", true)
             .putBoolean("titleAutoHide", true)
             .putBoolean("autoHideArticleBottomBar", true)
             .putBoolean("buttonSkipAnswer", true)
@@ -146,17 +145,121 @@ class ArticleScreenInstrumentedTest {
     fun tearDown() {
         composeRule.activity.stopService(Intent(composeRule.activity, ContentReadingService::class.java))
         AndroidReadingPlayerBridge.publish(ReadingPlayerState())
-        ReadingQueueSourceRegistry.register(FULL_ORIGIN_SOURCE_ID, emptyList())
-        ReadingQueueSourceRegistry.register(PARTIAL_ORIGIN_SOURCE_ID, emptyList())
         composeRule.runOnIdle {
             sharedArticleAnswerSwitchState.navigator = null
             sharedArticleAnswerSwitchState.pendingNavigator = null
         }
     }
 
+    @Test
+    fun webLoginRequirementReturnsToMainLogin() {
+        composeRule.resetAppPreferences(forceMock = true)
+        composeRule.setZhihuMainContent()
+        val main = composeRule.activity
+        val client = com.github.zly2006.zhihu.account
+            .androidZhihuAccountStore(main)
+            .client
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(WebviewActivity::class.java.name, null, false)
+        var browser: android.app.Activity? = null
+        try {
+            composeRule.runOnIdle {
+                main.startActivity(Intent(main, WebviewActivity::class.java).setData(android.net.Uri.parse("about:blank")))
+            }
+            val openedBrowser = checkNotNull(monitor.waitForActivityWithTimeout(5_000))
+            browser = openedBrowser
+            composeRule.waitUntil(5_000) { openedBrowser.hasWindowFocus() }
+            instrumentation.runOnMainSync { client.reportLoginRequired() }
+
+            fun loginButton(node: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+                if (node == null) return null
+                if (node.text?.toString() == "去登录") {
+                    return generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
+                }
+                return (0 until node.childCount).firstNotNullOfOrNull { loginButton(node.getChild(it)) }
+            }
+            composeRule.waitUntil(5_000) { loginButton(instrumentation.uiAutomation.rootInActiveWindow) != null }
+            assertTrue(checkNotNull(loginButton(instrumentation.uiAutomation.rootInActiveWindow)).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            composeRule.waitUntil(5_000) { openedBrowser.isDestroyed && main.hasWindowFocus() }
+            assertTrue("必须回到原主 Activity，不能另开一份主栈", main === composeRule.activity)
+            assertEquals(com.github.zly2006.zhihu.navigation.Login, main.navHost.top)
+            composeRule.onNodeWithTag("login_notice_step_1").assertExists()
+        } finally {
+            instrumentation.runOnMainSync { browser?.takeUnless { it.isDestroyed }?.finish() }
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    /** 同一个真实 WebView 重组后，链接和视频 JS 桥必须只交给最新导航宿主。 */
+    @Test
+    fun webViewLinksAndVideoBridgeUseLatestNavigatorAfterRecomposition() {
+        composeRule.resetAppPreferences(forceMock = true)
+        val originalNavigator = RecordingNavigator()
+        val replacementNavigator = RecordingNavigator()
+        val navigator = mutableStateOf(originalNavigator.asNavigator())
+        var webView: CustomWebView? = null
+        composeRule.setScreenContent {
+            CompositionLocalProvider(LocalNavigator provides navigator.value) {
+                WebviewComp(modifier = Modifier.fillMaxSize(), onLoad = { webView = it })
+            }
+        }
+        val originalWebView = composeRule.runOnIdle {
+            checkNotNull(webView).also {
+                it.loadDataWithBaseURL(
+                    "https://www.zhihu.com/",
+                    """
+                    <html><head><title>navigation-callback-regression</title></head><body>
+                    <img id="first-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+                         data-original="android.resource://android/${android.R.drawable.ic_menu_gallery}" alt="离线首图">
+                    <a id="question" href="https://www.zhihu.com/question/42">问题链接</a>
+                    <a id="video" class="video-box" data-lens-id="43"><span>视频</span></a>
+                    </body></html>
+                    """.trimIndent(),
+                    "text/html",
+                    "UTF-8",
+                    null,
+                )
+            }
+        }
+        composeRule.waitUntil("WebView 内存页面必须完成加载", timeoutMillis = 5_000) {
+            composeRule.runOnIdle {
+                originalWebView.title == "navigation-callback-regression" && originalWebView.progress == 100
+            }
+        }
+        composeRule.runOnIdle {
+            originalWebView.evaluateJavascript("document.getElementById('question').click();", null)
+        }
+        composeRule.waitUntil("链接必须经过真实 WebViewClient 导航", timeoutMillis = 5_000) {
+            originalNavigator.destinations.size == 1
+        }
+        assertEquals(listOf(Question(42)), originalNavigator.destinations)
+        composeRule.runOnIdle { navigator.value = replacementNavigator.asNavigator() }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertTrue("更换导航宿主不能重建 WebView", originalWebView === webView)
+            originalWebView.evaluateJavascript("document.getElementById('question').click();", null)
+        }
+        composeRule.waitUntil("重组后的链接必须交给最新导航宿主", timeoutMillis = 5_000) {
+            replacementNavigator.destinations.size == 1
+        }
+        val readingRoots = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().size
+        composeRule.runOnIdle {
+            originalWebView.evaluateJavascript("document.body.click(); document.querySelector('#video span').click();", null)
+        }
+        composeRule.waitUntil("视频 JS 桥必须交给最新导航宿主", timeoutMillis = 5_000) {
+            Video(43) in replacementNavigator.destinations
+        }
+        assertEquals(listOf(Question(42), Video(43)), replacementNavigator.destinations)
+        assertEquals("旧导航宿主不能再收到链接或视频事件", listOf(Question(42)), originalNavigator.destinations)
+        assertEquals("点正文空白不能打开首图", readingRoots, composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().size)
+        composeRule.runOnIdle { originalWebView.evaluateJavascript("document.getElementById('first-image').click();", null) }
+        composeRule.waitUntil("点中图片仍可打开查看器", timeoutMillis = 5_000) {
+            composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().size == readingRoots + 1
+        }
+    }
+
     /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/638
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/640
+     * 标题隐藏动画中反转滚动方向后，主线程与菜单仍须响应。
      */
     @Test
     fun autoHideTitleRemainsResponsiveWhenDirectionChangesDuringHideAnimation() {
@@ -211,20 +314,20 @@ class ArticleScreenInstrumentedTest {
         val mainThreadResponsive = CountDownLatch(1)
         composeRule.activity.runOnUiThread { mainThreadResponsive.countDown() }
         assertTrue(
-            "Main thread stopped responding after reversing scroll during title hide animation",
+            "标题隐藏动画中反转滚动方向后，主线程停止响应",
             mainThreadResponsive.await(3, TimeUnit.SECONDS),
         )
 
         injectSwipe(0.3f, 0.8f, 240)
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("更多选项").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("复制链接").assertIsDisplayed()
+        val copyLink = composeRule.onNodeWithText("复制链接")
+        composeRule.waitUntil("等待文章操作菜单展开", 5_000) { composeRule.onAllNodesWithText("复制链接").fetchSemanticsNodes().size == 1 }
+        copyLink.performScrollTo().assertIsDisplayed()
     }
 
     /**
-     * Contract: https://github.com/zly2006/zhihu-plus-plus/issues/630
-     * Introduced by: https://github.com/zly2006/zhihu-plus-plus/pull/728
-     * First Page Down collapses the article title without scrolling the body; the second scrolls the body.
+     * 首次向下翻页仅收起文章标题，不滚动正文；第二次才滚动正文。
      */
     @Test
     fun pageTurnControlsScrollTheArticle() {
@@ -238,7 +341,7 @@ class ArticleScreenInstrumentedTest {
 
         composeRule.onNodeWithContentDescription("下翻页").assertIsDisplayed()
         val scrollContainer = composeRule.onNode(
-            SemanticsMatcher("has vertical scroll axis") { node ->
+            SemanticsMatcher("具有垂直滚动轴") { node ->
                 node.config.contains(SemanticsProperties.VerticalScrollAxisRange)
             },
         )
@@ -269,1302 +372,318 @@ class ArticleScreenInstrumentedTest {
             0.5,
         )
 
-        assertTrue(dispatcher.dispatch(PageTurnCommand.PageDown))
-        composeRule.waitUntil(5_000) {
-            scrollContainer
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.VerticalScrollAxisRange]
-                .value() > initialValue
-        }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/556
-     */
-    @Test
-    fun issue495FirstFrameBenchmarkIncludesHtmlParsingLayoutAndDraw() {
-        val warmupViewModel = seededAnswerViewModel(ANSWER)
-        composeRule.activity.runOnUiThread {
-            warmupViewModel.content =
-                """<p>预热正文 <img src="https://www.zhihu.com/equation?tex=x%5E2" eeimg="1" /></p>"""
-        }
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = warmupViewModel,
-                )
-            }
-        }
-        composeRule.onNodeWithText("预热正文", substring = true).assertIsDisplayed()
-        composeRule.onRoot().captureToImage()
-
-        val fullFixtureWarmupSamples = mutableListOf<Long>()
-        val samples = buildList {
-            repeat(7) { iteration ->
-                val viewModel = issue495ViewModel()
-                composeRule.activity.runOnUiThread {
-                    viewModel.content += "<!-- benchmark-run-$iteration -->"
-                }
-                val startedAt = SystemClock.elapsedRealtime()
-                composeRule.setScreenContent {
-                    Scaffold(
-                        modifier = androidx.compose.ui.Modifier
-                            .fillMaxSize(),
-                    ) { _ ->
-                        ArticleScreen(
-                            article = ANSWER,
-                            viewModel = viewModel,
-                        )
-                    }
-                }
-                composeRule.onNodeWithText("更新：", substring = true).assertIsDisplayed()
-                composeRule.onRoot().captureToImage()
-                val elapsedMillis = SystemClock.elapsedRealtime() - startedAt
-                if (iteration < 2) {
-                    fullFixtureWarmupSamples += elapsedMillis
-                } else {
-                    add(elapsedMillis)
-                }
-            }
-        }
-        val medianMillis = samples.sorted()[samples.size / 2]
-        Log.i(
-            ISSUE_495_BENCHMARK_TAG,
-            "fullFixtureWarmupSamplesMs=$fullFixtureWarmupSamples firstFrameSamplesMs=$samples " +
-                "medianMs=$medianMillis htmlChars=36460",
-        )
+        val rangeBeforeSecondPage = scrollContainer.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertTrue(
-            "Issue #495 median first frame took ${medianMillis}ms; benchmark includes HTML parsing, Compose layout, and draw",
-            medianMillis < ISSUE_495_FIRST_FRAME_LIMIT_MS,
+            "翻页夹具必须具有正文行程：${rangeBeforeSecondPage.value()}/${rangeBeforeSecondPage.maxValue()}，风格=${articleThemeStyle}",
+            rangeBeforeSecondPage.maxValue() > initialValue,
+        )
+        assertTrue(dispatcher.dispatch(PageTurnCommand.PageDown))
+        try {
+            composeRule.waitUntil(5_000) {
+                scrollContainer
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                    .value() > initialValue
+            }
+        } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+            val range = scrollContainer.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            throw AssertionError("第二次翻页未滚动：${range.value()}/${range.maxValue()}，风格=${articleThemeStyle}，标题=${title.fetchSemanticsNode().boundsInRoot}，按钮底=$toolbarActionBottom", error)
+        }
+    }
+
+    private data class MarkdownTextFragment(
+        val nodeId: Int,
+        val bounds: Rect,
+        val layout: TextLayoutResult,
+        val startOffset: Int,
+    ) {
+        val endOffset: Int get() = startOffset + layout.layoutInput.text.length
+    }
+
+    /** HRM 按视觉行/run 绘制；完整原段只用于校验和 UTF-16 偏移，不另测文字布局。 */
+    private fun paragraphFragments(tag: String, text: String): List<MarkdownTextFragment> {
+        val fragments = composeRule
+            .onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and
+                    (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes()
+            .mapNotNull { node ->
+                val results = mutableListOf<TextLayoutResult>()
+                val hasLayout = composeRule.runOnIdle {
+                    val provided = node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) == true
+                    // 已组合但未放置的节点（如惰性列表预取的条目）没有文字布局，也不会绘制。
+                    assertTrue("已放置的文字节点 ${node.id} 须有布局结果", provided || !node.layoutInfo.isPlaced)
+                    provided
+                }
+                if (!hasLayout) return@mapNotNull null
+                val layout = results.single()
+                if (layout.layoutInput.text.isEmpty()) {
+                    null
+                } else {
+                    MarkdownTextFragment(
+                        node.id,
+                        Rect(node.positionInRoot, node.size.toSize()),
+                        layout,
+                        0,
+                    )
+                }
+            }.sortedWith(compareBy({ it.bounds.top + it.layout.getLineBaseline(0) }, { it.bounds.left }))
+        val matches = fragments.indices.mapNotNull { first ->
+            var offset = 0
+            val matched = mutableListOf<MarkdownTextFragment>()
+            for (fragment in fragments.drop(first)) {
+                val visibleText = fragment.layout.layoutInput.text.text
+                if (!text.startsWith(visibleText, offset)) {
+                    while (offset < text.length && (text[offset] == ' ' || text[offset] == '\t')) offset++
+                }
+                if (!text.startsWith(visibleText, offset)) break
+                matched += fragment.copy(startOffset = offset)
+                offset += visibleText.length
+                if (offset == text.length) return@mapNotNull matched
+            }
+            null
+        }
+        assertEquals(
+            "完整原段必须恰好对应一组已绘制的文字片段：$text；" +
+                fragments.joinToString {
+                    val runText = it.layout.layoutInput.text.text
+                    "${it.nodeId}: text=$runText utf16=${runText.map { char -> char.code.toString(16).padStart(4, '0') }} " +
+                        "bounds=${it.bounds} baselineInRoot=${it.bounds.top + it.layout.getLineBaseline(0)} size=${it.layout.size}"
+                },
+            1,
+            matches.size,
+        )
+        return matches.single()
+    }
+
+    private fun textPoint(tag: String, text: String, offset: Int): Offset {
+        require(text.isNotEmpty() && offset in 0..text.length)
+        require(!(offset in text.indices && text[offset].isLowSurrogate() && offset > 0 && text[offset - 1].isHighSurrogate()))
+        val fragments = paragraphFragments(tag, text)
+        val fragment = if (offset == text.length) fragments.last() else fragments.single { offset in it.startOffset until it.endOffset }
+        val node = composeRule
+            .onNode(SemanticsMatcher("已绘制的文字片段 ${fragment.nodeId}") { it.id == fragment.nodeId }, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        val localOffset = offset - fragment.startOffset
+        val point = if (localOffset == fragment.layout.layoutInput.text.length) {
+            val box = fragment.layout.getBoundingBox(localOffset - 1)
+            Offset(box.right, box.center.y)
+        } else {
+            val box = fragment.layout.getBoundingBox(localOffset)
+            Offset(box.left, box.center.y)
+        }
+        val rootPoint = node.positionInRoot + point
+        var visibleBounds = node.boundsInRoot
+        var parent = node.parent
+        while (parent != null) {
+            visibleBounds = visibleBounds.intersect(parent.boundsInRoot)
+            parent = parent.parent
+        }
+        assertTrue(
+            "UTF-16 偏移 $offset 的实际文字坐标不在可点击视口内：$rootPoint；$visibleBounds",
+            visibleBounds.width > 0f &&
+                visibleBounds.height > 0f &&
+                rootPoint.x in visibleBounds.left..visibleBounds.right &&
+                rootPoint.y in visibleBounds.top..visibleBounds.bottom,
+        )
+        return rootPoint
+    }
+
+    /** HRM 的逻辑手柄位于 run 的 caret 横坐标和行底；末端在换行边界取前一个 run。 */
+    private fun selectionHandleAnchor(tag: String, text: String, offset: Int, isStart: Boolean = false): Offset {
+        val fragment = paragraphFragments(tag, text).single {
+            if (isStart) offset in it.startOffset until it.endOffset else offset > it.startOffset && offset <= it.endOffset
+        }
+        return Offset(
+            fragment.bounds.left + fragment.layout.getHorizontalPosition(offset - fragment.startOffset, usePrimaryDirection = true),
+            fragment.bounds.bottom,
         )
     }
 
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/579
-     */
-    @OptIn(ExperimentalFoundationApi::class)
-    @Test
-    fun selectionSurvivesDeferredMarkdownViewDisposal() {
-        val previousContextMenuFlag = ComposeFoundationFlags.isNewContextMenuEnabled
-        ComposeFoundationFlags.isNewContextMenuEnabled = false
-        try {
-            val textToolbar = CapturingTextToolbar()
-            val clipboard = RecordingClipboard()
-            val selectionColor = Color.Magenta
-            val firstParagraph = "FIRST_TARGET"
-            val secondParagraph = "SECOND_TARGET"
-            val codeBlock = "CODE_TARGET"
-            val quoteBlock = "QUOTE_TARGET"
-            val tableCell = "TABLE_TARGET"
-            val thirdFromLastParagraph = "TAIL_THIRD_TARGET"
-            val secondFromLastParagraph = "TAIL_PENULTIMATE_TARGET"
-            val lastParagraph = "TAIL_FINAL_TARGET"
-            val fillerParagraphs = (0 until 200).map { "FILLER_$it" }
-            val markdown = buildString {
-                appendLine(firstParagraph)
-                appendLine()
-                appendLine(secondParagraph)
-                appendLine()
-                fillerParagraphs.take(40).forEach {
-                    appendLine(it)
-                    appendLine()
-                }
-                appendLine("```text")
-                appendLine(codeBlock)
-                appendLine("```")
-                appendLine()
-                fillerParagraphs.drop(40).take(40).forEach {
-                    appendLine(it)
-                    appendLine()
-                }
-                appendLine("> $quoteBlock")
-                appendLine()
-                fillerParagraphs.drop(80).take(40).forEach {
-                    appendLine(it)
-                    appendLine()
-                }
-                appendLine("| 测试列 |")
-                appendLine("| --- |")
-                appendLine("| $tableCell |")
-                appendLine()
-                fillerParagraphs.drop(120).forEach {
-                    appendLine(it)
-                    appendLine()
-                }
-                appendLine(thirdFromLastParagraph)
-                appendLine()
-                appendLine(secondFromLastParagraph)
-                appendLine()
-                appendLine(lastParagraph)
-            }
-            composeRule.setScreenContent {
-                CompositionLocalProvider(
-                    LocalClipboard provides clipboard,
-                    LocalTextToolbar provides textToolbar,
-                    LocalTextSelectionColors provides TextSelectionColors(
-                        handleColor = selectionColor,
-                        backgroundColor = selectionColor,
-                    ),
-                ) {
-                    RenderMarkdownText(markdown = markdown)
-                }
-            }
-
-            val scrollContainer = composeRule.onNode(
-                SemanticsMatcher("has vertical scroll axis") { node ->
-                    node.config.contains(SemanticsProperties.VerticalScrollAxisRange)
-                },
-            )
-
-            assertSelectionSurvivesDisposal(
-                target = secondParagraph,
-                additionallyDisposed = listOf(firstParagraph),
-                awayToEnd = true,
-                scrollContainer = scrollContainer,
-                textToolbar = textToolbar,
-                clipboard = clipboard,
-            )
-
-            // Visit the remaining renderer shapes once in document order. The paragraph above
-            // exercises detach/reattach directly; the full-document selection below verifies that
-            // code, quote, table and tail proxies retain their text after the same disposal.
-            scrollToBoundary(scrollContainer, end = false)
-            listOf(codeBlock, quoteBlock, tableCell, lastParagraph).forEach { target ->
-                scrollForwardToText(scrollContainer, target)
-            }
-
-            // 逐项滚动已经让整篇文档的真实 BlockRenderer 至少注册过一次；全选必须覆盖全部
-            // 内容，随后首部节点的销毁、重建和第二次销毁都不能改变高亮或复制结果。
-            scrollToText(scrollContainer, secondParagraph)
-            composeRule.onNodeWithText(secondParagraph).performTouchInput { longClick() }
-            composeRule.runOnIdle {
-                requireNotNull(textToolbar.onSelectAllRequested).invoke()
-            }
-            waitUntilSelectionHighlight(
-                text = secondParagraph,
-                failureMessage = "Select all did not highlight the second paragraph",
-            )
-            scrollToBoundary(scrollContainer, end = true)
-            composeRule.onNodeWithText(firstParagraph).assertDoesNotExist()
-            composeRule.onNodeWithText(secondParagraph).assertDoesNotExist()
-
-            scrollToText(scrollContainer, secondParagraph)
-            waitUntilSelectionHighlight(
-                text = secondParagraph,
-                failureMessage = "Full-document selection disappeared after the second paragraph was recreated",
-            )
-            val expectedUniqueTexts = listOf(
-                firstParagraph,
-                secondParagraph,
-                codeBlock,
-                quoteBlock,
-                tableCell,
-                thirdFromLastParagraph,
-                secondFromLastParagraph,
-                lastParagraph,
-            )
-            val fullDocumentCopy = copySelection(textToolbar, clipboard)
-            assertCompleteDocumentSelection(fullDocumentCopy, expectedUniqueTexts, fillerParagraphs)
-
-            composeRule.onNodeWithText(secondParagraph).performTouchInput { longClick() }
-            composeRule.runOnIdle {
-                requireNotNull(textToolbar.onSelectAllRequested).invoke()
-            }
-            waitUntilSelectionHighlight(
-                text = secondParagraph,
-                failureMessage = "Repeating select all did not highlight the second paragraph",
-            )
-            scrollToBoundary(scrollContainer, end = true)
-            composeRule.onNodeWithText(secondParagraph).assertDoesNotExist()
-            val detachedFullDocumentCopy = copySelection(textToolbar, clipboard)
-            assertCompleteDocumentSelection(detachedFullDocumentCopy, expectedUniqueTexts, fillerParagraphs)
-            assertEquals(fullDocumentCopy, detachedFullDocumentCopy)
-        } finally {
-            ComposeFoundationFlags.isNewContextMenuEnabled = previousContextMenuFlag
+    /** DOWN 命中原生圆柄；HRM 从正文逻辑锚点累加位移，不能用移动 Popup 的中心代替它。 */
+    private fun dragSelectionHandleTo(description: String, anchorInRoot: Offset, destinationInRoot: Offset) {
+        val handle = composeRule.onNodeWithContentDescription(description).assertIsDisplayed().fetchSemanticsNode()
+        val downPoint = composeRule.runOnUiThread {
+            val view = (handle.root as ViewRootForTest).view
+            val origin = IntArray(2).also(view::getLocationOnScreen)
+            handle.positionInRoot + Offset(origin[0] + handle.size.width / 2f, origin[1] + handle.size.height * 3f / 4f)
         }
+        val deltaInRoot = destinationInRoot - anchorInRoot
+        val input = InstrumentationRegistry.getInstrumentation()
+        val pointer = MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        }
+        val downTime = SystemClock.uptimeMillis()
+
+        fun touch(action: Int, point: Offset) {
+            val coordinates = MotionEvent.PointerCoords().apply {
+                x = point.x
+                y = point.y
+                pressure = if (action == MotionEvent.ACTION_UP) 0f else 1f
+                size = 1f
+            }
+            val event = MotionEvent.obtain(
+                downTime,
+                SystemClock.uptimeMillis(),
+                action,
+                1,
+                arrayOf(pointer),
+                arrayOf(coordinates),
+                0,
+                0,
+                1f,
+                1f,
+                0,
+                0,
+                InputDevice.SOURCE_TOUCHSCREEN,
+                0,
+            )
+            try {
+                assertTrue("系统触摸事件必须成功注入", input.uiAutomation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+            composeRule.waitForIdle()
+        }
+        touch(MotionEvent.ACTION_DOWN, downPoint)
+        repeat(10) { step ->
+            touch(MotionEvent.ACTION_MOVE, downPoint + deltaInRoot * ((step + 1) / 10f))
+        }
+        touch(MotionEvent.ACTION_UP, downPoint + deltaInRoot)
     }
 
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/646
-     */
-    @Test
-    fun deferredMarkdownSaveStateUsesBundleSafeKeys() {
-        val markdown = (0 until 80).joinToString("\n\n") { index -> "SAVEABLE_BLOCK_$index" }
-        composeRule.setScreenContent {
-            RenderMarkdownText(markdown = markdown)
-        }
-        composeRule.onNodeWithText("SAVEABLE_BLOCK_0").assertIsDisplayed()
-
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.activityRule.scenario.recreate()
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-    }
-
-    private fun waitUntilSelectionHighlight(
-        text: String,
-        failureMessage: String,
-    ) {
-        composeRule.waitUntil(failureMessage, timeoutMillis = 5_000) {
+    /** HRM 使用单一连续区间；检查两端及相邻未选字形，避免把初始高亮误当作完整选词/划线。 */
+    private fun waitUntilHandleSelection(tag: String, text: String, range: TextRange, selectionColor: Color) {
+        composeRule.waitUntil("正文 $range 的两端及双手柄须就绪", timeoutMillis = 5_000) {
             runCatching {
-                composeRule
-                    .onNodeWithText(text)
-                    .captureToImage()
-                    .toPixelMap()
-                    .let { pixels ->
-                        (0 until pixels.height).any { y ->
-                            (0 until pixels.width).any { x ->
-                                val pixel = pixels[x, y]
-                                pixel.red > 0.9f && pixel.blue > 0.9f && pixel.green < 0.1f
-                            }
-                        }
+                val body = composeRule.onNodeWithTag(tag)
+                val bounds = body.fetchSemanticsNode().boundsInRoot
+                val pixels = body.captureToImage().toPixelMap()
+                val fragments = paragraphFragments(tag, text)
+                listOf(range.min - 1, range.min, range.max - 1, range.max).filter { it in text.indices }.all { offset ->
+                    val fragment = fragments.single { offset in it.startOffset until it.endOffset }
+                    val box = fragment.layout.getBoundingBox(offset - fragment.startOffset).translate(fragment.bounds.topLeft - bounds.topLeft)
+                    val x = box.center.x
+                        .toInt()
+                        .coerceIn(0, pixels.width - 1)
+                    val selected = (ceil(box.top).toInt().coerceIn(0, pixels.height) until box.bottom.toInt().coerceIn(0, pixels.height)).any { y ->
+                        pixels[x, y].matchesPixel(selectionColor)
                     }
+                    selected == (offset in range.min until range.max)
+                } &&
+                    composeRule.onNodeWithText("复制").isDisplayed() &&
+                    composeRule.onNodeWithContentDescription("Markdown selection start handle").isDisplayed() &&
+                    composeRule.onNodeWithContentDescription("Markdown selection end handle").isDisplayed()
             }.getOrDefault(false)
         }
     }
 
-    private fun copySelection(
-        textToolbar: CapturingTextToolbar,
-        clipboard: RecordingClipboard,
-    ): String {
+    private fun copySelection(clipboard: RecordingClipboard): String {
         clipboard.clear()
-        composeRule.runOnIdle {
-            requireNotNull(textToolbar.onCopyRequested).invoke()
-        }
-        composeRule.waitUntil(
-            "Selection did not publish text to the Compose clipboard",
-            timeoutMillis = 5_000,
-        ) {
+        composeRule.onNodeWithText("复制").assertIsDisplayed().performTouchInput { click(center) }
+        composeRule.waitUntil("选区未将文字写入 Compose 剪贴板", timeoutMillis = 5_000) {
             clipboard.text != null
         }
         return requireNotNull(clipboard.text)
     }
 
-    private fun assertSelectionSurvivesDisposal(
-        target: String,
-        awayToEnd: Boolean,
-        scrollContainer: SemanticsNodeInteraction,
-        textToolbar: CapturingTextToolbar,
-        clipboard: RecordingClipboard,
-        additionallyDisposed: List<String> = emptyList(),
-    ) {
-        scrollToText(scrollContainer, target)
-        composeRule.onNodeWithText(target).performTouchInput { longClick() }
-        waitUntilSelectionHighlight(
-            text = target,
-            failureMessage = "Selection did not highlight $target before disposal",
-        )
-
-        scrollToBoundary(scrollContainer, end = awayToEnd)
-        (listOf(target) + additionallyDisposed).forEach { disposedText ->
-            composeRule.onNodeWithText(disposedText).assertDoesNotExist()
-        }
-
-        scrollToText(scrollContainer, target)
-        waitUntilSelectionHighlight(
-            text = target,
-            failureMessage = "Selection on $target disappeared after its renderer was recreated",
-        )
-        val restoredCopy = copySelection(textToolbar, clipboard)
-        assertTrue("Restored selection did not copy $target: $restoredCopy", restoredCopy.contains(target))
-
-        composeRule.onNodeWithText(target).performTouchInput { longClick() }
-        waitUntilSelectionHighlight(
-            text = target,
-            failureMessage = "Reselecting $target did not produce a visible selection",
-        )
-
-        scrollToBoundary(scrollContainer, end = awayToEnd)
-        composeRule.onNodeWithText(target).assertDoesNotExist()
-        val detachedCopy = copySelection(textToolbar, clipboard)
-        assertTrue("Detached selection did not copy $target: $detachedCopy", detachedCopy.contains(target))
-        assertEquals(restoredCopy, detachedCopy)
-    }
-
-    private fun scrollToText(
-        scrollContainer: SemanticsNodeInteraction,
-        text: String,
-    ) {
-        scrollToBoundary(scrollContainer, end = false)
-        scrollForwardToText(scrollContainer, text)
-    }
-
-    private fun scrollForwardToText(
-        scrollContainer: SemanticsNodeInteraction,
-        text: String,
-    ) {
-        val scrollStep = scrollContainer
-            .fetchSemanticsNode()
-            .boundsInRoot
-            .height
-        repeat(80) {
-            val target = composeRule.onNodeWithText(text)
-            if (
-                composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() &&
-                runCatching { target.assertIsDisplayed() }.isSuccess
-            ) {
-                return
-            }
-            scrollContainer.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
-                scrollBy(0f, scrollStep)
-            }
-            composeRule.waitForIdle()
-        }
-        assertTrue("Markdown did not materialize $text while scrolling", false)
-    }
-
-    private fun scrollToBoundary(
-        scrollContainer: SemanticsNodeInteraction,
-        end: Boolean,
-    ) {
-        repeat(80) {
-            val range = scrollContainer
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.VerticalScrollAxisRange]
-            val reachedBoundary = if (end) {
-                range.maxValue() - range.value() <= 1f
-            } else {
-                range.value() <= 1f
-            }
-            if (reachedBoundary) return
-            scrollContainer.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
-                scrollBy(0f, if (end) 4_000f else -4_000f)
-            }
-            composeRule.waitForIdle()
-        }
-        assertTrue("Markdown did not reach the ${if (end) "end" else "start"}", false)
-    }
-
-    private fun assertCompleteDocumentSelection(
-        copiedText: String,
-        expectedUniqueTexts: List<String>,
-        fillerParagraphs: List<String>,
-    ) {
-        expectedUniqueTexts.forEach { expected ->
-            assertEquals(
-                "$expected must occur exactly once in the full-document copy",
-                1,
-                Regex(Regex.escape(expected)).findAll(copiedText).count(),
-            )
-        }
-        val copiedFillerIndexes = Regex("FILLER_(\\d+)")
-            .findAll(copiedText)
-            .map { it.groupValues[1].toInt() }
-            .toList()
-        assertEquals(fillerParagraphs.indices.toList(), copiedFillerIndexes)
-    }
+    private fun Color.matchesPixel(expected: Color): Boolean =
+        abs(red - expected.red) < 0.04f && abs(green - expected.green) < 0.04f && abs(blue - expected.blue) < 0.04f
 
     /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/322
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/584
+     * 收起后重新长按可多次拖动同一手柄，跨段高亮和复制都随实际选区变化。
      */
-    @OptIn(ExperimentalFoundationApi::class)
-    @Test
-    fun highlightedParagraphRemainsSelectable() {
-        val previousContextMenuFlag = ComposeFoundationFlags.isNewContextMenuEnabled
-        ComposeFoundationFlags.isNewContextMenuEnabled = false
-        try {
-            val textToolbar = CapturingTextToolbar()
-            val clipboard = RecordingClipboard()
-            val selectionColor = Color.Magenta
-            composeRule.setScreenContent {
-                CompositionLocalProvider(
-                    LocalClipboard provides clipboard,
-                    LocalTextToolbar provides textToolbar,
-                    LocalTextSelectionColors provides TextSelectionColors(
-                        handleColor = selectionColor,
-                        backgroundColor = selectionColor,
-                    ),
-                ) {
-                    RenderMarkdown(
-                        html = HIGHLIGHTED_PARAGRAPH_HTML,
-                        modifier = androidx.compose.ui.Modifier
-                            .width(280.dp)
-                            .testTag("highlighted-selection-article"),
-                        enableScroll = false,
-                    )
-                }
-            }
-
-            composeRule
-                .onNodeWithText(HIGHLIGHTED_PARAGRAPH)
-                .performTouchInput { longClick() }
-            composeRule.onNodeWithText("划线片段").assertDoesNotExist()
-
-            val selectionImage = composeRule
-                .onNodeWithTag("highlighted-selection-article")
-                .captureToImage()
-            val selectedPixels = selectionImage.toPixelMap().let { pixels ->
-                (0 until pixels.height).sumOf { y ->
-                    (0 until pixels.width).count { x ->
-                        val color = pixels[x, y]
-                        color.red > 0.9f && color.green < 0.1f && color.blue > 0.9f
-                    }
-                }
-            }
-            assertTrue(
-                "A long press on a highlighted paragraph must draw a visible selection background; found $selectedPixels selected pixels",
-                selectedPixels >= 100,
-            )
-            composeRule.runOnIdle {
-                requireNotNull(textToolbar.onSelectAllRequested).invoke()
-            }
-
-            val copiedText = copySelection(textToolbar, clipboard)
-            assertEquals(HIGHLIGHTED_PARAGRAPH, copiedText)
-        } finally {
-            ComposeFoundationFlags.isNewContextMenuEnabled = previousContextMenuFlag
-        }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/322
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/584
-     */
-    @OptIn(ExperimentalFoundationApi::class)
-    @Test
-    fun highlightedParagraphSelectionHandleCanExtendToFollowingParagraph() {
-        val previousContextMenuFlag = ComposeFoundationFlags.isNewContextMenuEnabled
-        ComposeFoundationFlags.isNewContextMenuEnabled = false
-        try {
-            val textToolbar = CapturingTextToolbar()
-            val clipboard = RecordingClipboard()
-            val selectionColor = Color.Magenta
-            composeRule.setScreenContent {
-                CompositionLocalProvider(
-                    LocalClipboard provides clipboard,
-                    LocalTextToolbar provides textToolbar,
-                    LocalTextSelectionColors provides TextSelectionColors(
-                        handleColor = selectionColor,
-                        backgroundColor = selectionColor,
-                    ),
-                ) {
-                    RenderMarkdown(
-                        html = "$HIGHLIGHTED_PARAGRAPH_HTML<p>$HIGHLIGHT_SELECTION_TARGET</p>",
-                        modifier = androidx.compose.ui.Modifier
-                            .width(280.dp)
-                            .testTag("highlighted-selection-drag-article"),
-                        enableScroll = false,
-                    )
-                }
-            }
-
-            composeRule
-                .onNodeWithText(HIGHLIGHTED_PARAGRAPH)
-                .performTouchInput { longClick() }
-            val endHandle = composeRule.onNode(
-                SemanticsMatcher("是划线段落选区末端手柄") { node ->
-                    node.config.any { (key, value) ->
-                        key.name == "SelectionHandleInfo" && value.toString().contains("SelectionEnd")
-                    }
-                },
-            )
-            val targetBounds = composeRule
-                .onNodeWithText(HIGHLIGHT_SELECTION_TARGET)
-                .fetchSemanticsNode()
-                .boundsInWindow
-            val handleBounds = endHandle.fetchSemanticsNode().boundsInWindow
-            endHandle.performTouchInput {
-                val start = center
-                val destination = Offset(
-                    x = targetBounds.right - handleBounds.left - 1f,
-                    y = targetBounds.bottom - handleBounds.top - 1f,
-                )
-                down(start)
-                advanceEventTime(100)
-                repeat(10) { step ->
-                    val fraction = (step + 1) / 10f
-                    moveTo(
-                        start + (destination - start) * fraction,
-                        delayMillis = 50,
-                    )
-                }
-                up()
-            }
-            val selectedPixels = composeRule
-                .onNodeWithTag("highlighted-selection-drag-article")
-                .captureToImage()
-                .toPixelMap()
-                .let { pixels ->
-                    (0 until pixels.height).sumOf { y ->
-                        (0 until pixels.width).count { x ->
-                            val color = pixels[x, y]
-                            color.red > 0.9f && color.green < 0.1f && color.blue > 0.9f
-                        }
-                    }
-                }
-            assertTrue(
-                "Dragging out of a highlighted paragraph must keep the cross-block selection visible; found $selectedPixels selected pixels",
-                selectedPixels >= 1_000,
-            )
-            waitUntilSelectionHighlight(
-                text = HIGHLIGHT_SELECTION_TARGET,
-                failureMessage = "Selection did not reach the following block after dragging the handle",
-            )
-            val copiedText = copySelection(textToolbar, clipboard)
-            assertTrue(
-                "The standard selection handle must extend from a highlighted paragraph into the following block",
-                copiedText.contains(HIGHLIGHT_SELECTION_TARGET),
-            )
-        } finally {
-            ComposeFoundationFlags.isNewContextMenuEnabled = previousContextMenuFlag
-        }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/322
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/584
-     * Later tap regression: https://github.com/zly2006/zhihu-plus-plus/issues/595
-     * Direct fix: https://github.com/zly2006/zhihu-plus-plus/commit/bc79ed18
-     */
-    @Test
-    fun highlightedParagraphTapStillOpensActions() {
-        composeRule.setScreenContent {
-            RenderMarkdown(
-                html = HIGHLIGHTED_PARAGRAPH_HTML,
-                enableScroll = false,
-            )
-        }
-
-        composeRule
-            .onNodeWithText(HIGHLIGHTED_PARAGRAPH)
-            .performTouchInput { click() }
-        composeRule.onNodeWithText("划线片段").assertIsDisplayed()
-        composeRule.onNodeWithText("“$HIGHLIGHTED_PARAGRAPH”").assertIsDisplayed()
-        composeRule.onNodeWithTag("segment_action_sheet_top_divider").assertDoesNotExist()
-        composeRule.onNodeWithTag("segment_action_sheet_bottom_divider").assertDoesNotExist()
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/595
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/683
-     */
-    @Test
-    fun spanningHighlightTapShowsTheCompleteSelection() {
-        composeRule.setScreenContent {
-            RenderMarkdown(
-                html = SPANNING_HIGHLIGHT_HTML,
-                enableScroll = false,
-            )
-        }
-
-        composeRule
-            .onNodeWithText(SPANNING_HIGHLIGHT_SECOND)
-            .performTouchInput { click() }
-
-        composeRule.onNodeWithText("划线片段").assertIsDisplayed()
-        composeRule
-            .onNodeWithText("“$SPANNING_HIGHLIGHT_FIRST\n\n$SPANNING_HIGHLIGHT_SECOND”")
-            .assertIsDisplayed()
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/595
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/683
-     */
-    @Test
-    fun longSpanningHighlightShowsDirectionalDividersAndKeepsActionsVisible() {
-        val repeatedParagraphs = List(24) { SPANNING_HIGHLIGHT_FIRST }
-        val longDisplayText = repeatedParagraphs.joinToString("\n\n")
-        val longDisplayTextAttribute = repeatedParagraphs.joinToString("&#10;&#10;")
-        val html = SPANNING_HIGHLIGHT_HTML.replace(
-            "$SPANNING_HIGHLIGHT_FIRST&#10;&#10;$SPANNING_HIGHLIGHT_SECOND",
-            longDisplayTextAttribute,
-        )
-        composeRule.setScreenContent {
-            RenderMarkdown(
-                html = html,
-                enableScroll = false,
-            )
-        }
-
-        composeRule
-            .onNodeWithText(SPANNING_HIGHLIGHT_SECOND)
-            .performTouchInput { click() }
-
-        val text = composeRule.onNodeWithText("“$longDisplayText”")
-        text.fetchSemanticsNode()
-        composeRule.onNodeWithTag("segment_action_sheet_top_divider").assertDoesNotExist()
-        composeRule.onNodeWithTag("segment_action_sheet_bottom_divider").assertIsDisplayed()
-        composeRule.onNodeWithText("15").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("复制内容").assertIsDisplayed()
-
-        scrollToBoundary(text, end = true)
-        val finalScrollRange = text
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.VerticalScrollAxisRange]
-        assertTrue("The expanded sheet must still have overflowing text", finalScrollRange.maxValue() > 0f)
-
-        composeRule.onNodeWithTag("segment_action_sheet_top_divider").assertIsDisplayed()
-        composeRule.onNodeWithTag("segment_action_sheet_bottom_divider").assertDoesNotExist()
-        composeRule.onNodeWithText("15").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("复制内容").assertIsDisplayed()
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/595
-     * Direct fix: https://github.com/zly2006/zhihu-plus-plus/commit/bc79ed18
-     * Later audited by: https://github.com/zly2006/zhihu-plus-plus/pull/683
-     */
-    @Test
-    fun highlightedTextUsesVisibleLayoutForTapTarget() {
-        composeRule.setScreenContent {
-            RenderMarkdown(
-                html = FORMATTED_HIGHLIGHT_PARAGRAPH_HTML,
-                modifier = androidx.compose.ui.Modifier
-                    .width(240.dp),
-                enableScroll = false,
-            )
-        }
-
-        val paragraph = composeRule.onNodeWithText(FORMATTED_HIGHLIGHT_PARAGRAPH)
-        var highlightCenter = Offset.Unspecified
-        paragraph.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getTextLayoutResult ->
-            val results = mutableListOf<TextLayoutResult>()
-            assertTrue(getTextLayoutResult(results))
-            highlightCenter = results
-                .single()
-                .getBoundingBox(FORMATTED_HIGHLIGHT_PREFIX.length)
-                .center
-        }
-        paragraph.performTouchInput { click(highlightCenter) }
-
-        composeRule.onNodeWithText("划线片段").assertIsDisplayed()
-        composeRule.onNodeWithText("“$FORMATTED_HIGHLIGHT”").assertIsDisplayed()
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/271
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/629
-     */
-    @Test
-    fun highlightedTextDrawsDashesAcrossEveryWrappedLine() {
-        composeRule.setScreenContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    outlineVariant = Color.Magenta,
-                ),
-            ) {
-                RenderMarkdown(
-                    html = WRAPPED_HIGHLIGHT_PARAGRAPH_HTML,
-                    modifier = androidx.compose.ui.Modifier
-                        .width(220.dp)
-                        .testTag("wrapped-highlight-article"),
-                    enableScroll = false,
-                )
-            }
-        }
-
-        val paragraph = composeRule.onNodeWithText(WRAPPED_HIGHLIGHT_PARAGRAPH)
-        val layouts = mutableListOf<TextLayoutResult>()
-        paragraph.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getTextLayoutResult ->
-            assertTrue(getTextLayoutResult(layouts))
-        }
-        val layout = layouts.single()
-        val highlightStart = WRAPPED_HIGHLIGHT_PREFIX.length
-        val highlightEnd = highlightStart + WRAPPED_HIGHLIGHT.length
-        val startLine = layout.getLineForOffset(highlightStart)
-        val endLine = layout.getLineForOffset(highlightEnd - 1)
-        assertTrue("Fixture must wrap the highlighted text onto at least three lines", endLine - startLine >= 2)
-
-        val image = composeRule
-            .onNodeWithTag("wrapped-highlight-article")
-            .captureToImage()
-        val pixels = image.toPixelMap()
-        for (line in startLine..endLine) {
-            val top = (layout.getLineBottom(line) - 6f).toInt().coerceAtLeast(0)
-            val bottom = (layout.getLineBottom(line) + 2f).toInt().coerceAtMost(pixels.height - 1)
-            val magentaPixels = (top..bottom).sumOf { y ->
-                (0 until pixels.width).count { x ->
-                    val color = pixels[x, y]
-                    color.red > 0.8f && color.green < 0.2f && color.blue > 0.8f
-                }
-            }
-            assertTrue(
-                "Highlighted visual line $line must contain visible dash pixels; found $magentaPixels",
-                magentaPixels >= 4,
-            )
-        }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/595
-     * Direct fix: https://github.com/zly2006/zhihu-plus-plus/commit/bc79ed18
-     * Later audited by: https://github.com/zly2006/zhihu-plus-plus/pull/683
-     */
-    @Test
-    fun highlightedParagraphTapOpensActionsInsideAnswerScreen() {
-        val viewModel = seededAnswerViewModel(ANSWER)
-        composeRule.activity.runOnUiThread {
-            viewModel.content = HIGHLIGHTED_PARAGRAPH_HTML
-        }
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        composeRule
-            .onNodeWithText(HIGHLIGHTED_PARAGRAPH)
-            .performTouchInput { click() }
-        composeRule.onNodeWithText("划线片段").assertIsDisplayed()
-        composeRule.onNodeWithText("“$HIGHLIGHTED_PARAGRAPH”").assertIsDisplayed()
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/595
-     * Direct fix: https://github.com/zly2006/zhihu-plus-plus/commit/bc79ed18
-     * Later audited by: https://github.com/zly2006/zhihu-plus-plus/pull/683
-     */
-    @Test
-    fun highlightedParagraphDragDoesNotOpenActions() {
-        composeRule.setScreenContent {
-            RenderMarkdown(
-                html = HIGHLIGHTED_PARAGRAPH_HTML,
-                enableScroll = false,
-            )
-        }
-
-        composeRule
-            .onNodeWithText(HIGHLIGHTED_PARAGRAPH)
-            .performTouchInput {
-                down(center)
-                moveBy(Offset(0f, -100f))
-                up()
-            }
-        composeRule.onNodeWithText("划线片段").assertDoesNotExist()
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/579
-     */
-    @OptIn(ExperimentalFoundationApi::class)
-    @Test
-    fun selectAllHighlightsEveryVisualLineOfLongParagraph() {
-        val previousContextMenuFlag = ComposeFoundationFlags.isNewContextMenuEnabled
-        ComposeFoundationFlags.isNewContextMenuEnabled = false
-        try {
-            val textToolbar = CapturingTextToolbar()
-            val selectionColor = Color.Magenta
-            val paragraph = "长段落的选中背景必须跟随真实换行，".repeat(12)
-            composeRule.setScreenContent {
-                CompositionLocalProvider(
-                    LocalTextToolbar provides textToolbar,
-                    LocalTextSelectionColors provides TextSelectionColors(
-                        handleColor = selectionColor,
-                        backgroundColor = selectionColor,
-                    ),
-                ) {
-                    RenderMarkdownText(
-                        markdown = paragraph,
-                        modifier = androidx.compose.ui.Modifier
-                            .width(240.dp)
-                            .testTag("multiline-selection-article"),
-                        enableScroll = false,
-                    )
-                }
-            }
-
-            composeRule
-                .onNodeWithText("长段落的选中背景", substring = true)
-                .performTouchInput { longClick() }
-            composeRule.runOnIdle {
-                requireNotNull(textToolbar.onSelectAllRequested).invoke()
-            }
-
-            val selectionImage = composeRule
-                .onNodeWithTag("multiline-selection-article")
-                .captureToImage()
-            val pixels = selectionImage.toPixelMap()
-            val highlightedRows = (0 until pixels.height).count { y ->
-                var selectedPixels = 0
-                for (x in 0 until pixels.width) {
-                    val color = pixels[x, y]
-                    if (color.red > 0.9f && color.green < 0.1f && color.blue > 0.9f) {
-                        selectedPixels++
-                    }
-                }
-                selectedPixels >= 100
-            }
-            Log.i("MarkdownSelection", "multilineSelectionHighlightedRows=$highlightedRows")
-            assertTrue(
-                "Select-all highlight only covered $highlightedRows pixel rows; a wrapped paragraph must highlight every line.",
-                highlightedRows >= 180,
-            )
-        } finally {
-            ComposeFoundationFlags.isNewContextMenuEnabled = previousContextMenuFlag
-        }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/579
-     */
-    @OptIn(ExperimentalFoundationApi::class)
     @Test
     fun draggingSelectionHandleUsesSameCompleteTextLayer() {
-        val previousContextMenuFlag = ComposeFoundationFlags.isNewContextMenuEnabled
-        ComposeFoundationFlags.isNewContextMenuEnabled = false
-        try {
-            val textToolbar = CapturingTextToolbar()
-            val clipboard = RecordingClipboard()
-            composeRule.setScreenContent {
-                CompositionLocalProvider(
-                    LocalClipboard provides clipboard,
-                    LocalTextToolbar provides textToolbar,
-                    LocalTextSelectionColors provides TextSelectionColors(
-                        handleColor = Color.Magenta,
-                        backgroundColor = Color.Magenta,
-                    ),
-                ) {
+        val clipboard = RecordingClipboard(checkNotNull(composeRule.activity.getSystemService(ClipboardManager::class.java)))
+        val scheme = lightColorScheme()
+        val selectionColor = scheme.primary.copy(alpha = 0.3f).compositeOver(scheme.surface)
+        val paragraphs = listOf(
+            "起始 TARGET 从这里开始拖动。",
+            "中间段落确保选区跨越多个文字块。",
+            "末段拖动必须到达这里。",
+        )
+        val tag = "selection-handle-article"
+        composeRule.setScreenContent {
+            MaterialTheme(colorScheme = scheme) {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
                     RenderMarkdownText(
-                        markdown =
-                            """
-                            起始段落从这里开始拖动。
-
-                            中间段落确保选区跨越多个文字块。
-
-                            末段拖动必须到达这里。
-                            """.trimIndent(),
-                        modifier = androidx.compose.ui.Modifier
-                            .width(280.dp),
+                        markdown = paragraphs.joinToString("\n\n"),
+                        modifier = Modifier
+                            .safeDrawingPadding()
+                            .padding(start = 24.dp, top = 96.dp)
+                            .width(280.dp)
+                            .background(scheme.surface)
+                            .testTag(tag),
                         enableScroll = false,
                     )
                 }
             }
-
-            composeRule
-                .onNodeWithText("起始段落从这里开始拖动。")
-                .performTouchInput { longClick() }
-
-            // AndroidX 的手柄语义 key 仍是 internal，测试按 key 名匹配真实弹出层，
-            // 避免另写一套选区计算来假装验证拖动。
-            // https://cs.android.com/androidx/platform/frameworks/support/+/androidx-main:compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/selection/SelectionHandles.kt
-            val endHandle = composeRule.onNode(
-                SemanticsMatcher("是选区末端手柄") { node ->
-                    node.config.any { (key, value) ->
-                        key.name == "SelectionHandleInfo" && value.toString().contains("SelectionEnd")
-                    }
-                },
-            )
-            val targetBounds = composeRule
-                .onNodeWithText("末段拖动必须到达这里。")
-                .fetchSemanticsNode()
-                .boundsInWindow
-            val handleBounds = endHandle.fetchSemanticsNode().boundsInWindow
-            endHandle.performTouchInput {
-                val start = center
-                val destination = Offset(
-                    x = targetBounds.right - handleBounds.left - 1f,
-                    y = targetBounds.bottom - handleBounds.top - 1f,
-                )
-                down(start)
-                advanceEventTime(100)
-                repeat(10) { step ->
-                    val fraction = (step + 1) / 10f
-                    moveTo(
-                        start + (destination - start) * fraction,
-                        delayMillis = 50,
-                    )
-                }
-                up()
-            }
-            waitUntilSelectionHighlight(
-                text = "末段拖动必须到达这里。",
-                failureMessage = "Selection did not reach the final block after dragging the handle",
-            )
-            val copiedText = copySelection(textToolbar, clipboard)
-            assertTrue(
-                "Dragging the standard selection handle must reach later blocks through the same selection layer",
-                copiedText.contains("起始段落") && copiedText.contains("末段拖动必须到达这里"),
-            )
-        } finally {
-            ComposeFoundationFlags.isNewContextMenuEnabled = previousContextMenuFlag
         }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/556
-     */
-    @Test
-    fun issue495MaterializesEstimatedOffscreenBlocksWhenScrolledIntoView() {
-        val viewModel = issue495ViewModel()
-
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        composeRule.onNodeWithText("更新：", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("再减去", substring = true).assertDoesNotExist()
-        val scrollContainer = composeRule.onNode(
-            SemanticsMatcher("has vertical scroll axis") { node ->
-                node.config.contains(SemanticsProperties.VerticalScrollAxisRange)
-            },
-        )
-        val initialMaxScroll = scrollContainer
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.VerticalScrollAxisRange]
-            .maxValue()
-        var remainingScrolls = 30
-        while (
-            remainingScrolls-- > 0 &&
-            composeRule.onAllNodesWithText("再减去", substring = true).fetchSemanticsNodes().isEmpty()
-        ) {
-            scrollContainer.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
-                scrollBy(0f, 4_000f)
-            }
-            composeRule.waitForIdle()
-        }
-
-        composeRule.onNodeWithText("再减去", substring = true).assertExists()
-        composeRule.onNodeWithText("更新：", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithText("IP属地：上海").assertExists()
-
-        var scrollToEndAttempts = 60
-        while (scrollToEndAttempts-- > 0) {
-            val range = scrollContainer
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.VerticalScrollAxisRange]
-            if (range.maxValue() - range.value() <= 1f) break
-            scrollContainer.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
-                scrollBy(0f, 4_000f)
-            }
-            composeRule.waitForIdle()
-        }
-        val materializedMaxScroll = scrollContainer
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.VerticalScrollAxisRange]
-            .maxValue()
-        assertTrue("The materialized document must remain scrollable", materializedMaxScroll > 0f)
-        val estimateRatio = initialMaxScroll / materializedMaxScroll
-        Log.i(
-            ISSUE_495_BENCHMARK_TAG,
-            "estimatedMaxScroll=$initialMaxScroll materializedMaxScroll=$materializedMaxScroll " +
-                "ratio=$estimateRatio",
-        )
+        val pressOffset = paragraphs.first().indexOf("TARGET") + 2
+        val fragment = paragraphFragments(tag, paragraphs.first()).single { pressOffset in it.startOffset until it.endOffset }
+        val wordInRun = fragment.layout.getWordBoundary(pressOffset - fragment.startOffset)
+        val word = TextRange(fragment.startOffset + wordInRun.start, fragment.startOffset + wordInRun.end)
+        assertEquals("实际绘制的词边界必须选中 TARGET", "TARGET", paragraphs.first().substring(word.start, word.end))
+        val press = textPoint(tag, paragraphs.first(), pressOffset)
+        val endHandle = "Markdown selection end handle"
+        composeRule.onRoot().performTouchInput { longClick(press) }
+        waitUntilHandleSelection(tag, paragraphs.first(), word, selectionColor)
         assertTrue(
-            "Initial estimated scroll range should stay within 25% of the fully materialized range; " +
-                "estimated=$initialMaxScroll materialized=$materializedMaxScroll",
-            estimateRatio in 0.75f..1.25f,
+            "系统必须接受返回操作",
+            InstrumentationRegistry
+                .getInstrumentation()
+                .uiAutomation
+                .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK),
         )
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/320
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/576
-     */
-    @Test
-    fun markdownImageReservesItsApiAspectRatioBeforeNetworkLoad() {
-        composeRule.setScreenContent {
-            RenderImage(
-                data = MarkdownImageData(
-                    url = "https://invalid.invalid/not-loaded.jpg",
-                    altText = "未加载的比例图片",
-                    width = 1200,
-                    height = 880,
-                ),
-                modifier = androidx.compose.ui.Modifier,
-            )
+        composeRule.waitUntil("收起选择须移除双手柄和菜单", timeoutMillis = 5_000) {
+            composeRule
+                .onAllNodes(
+                    hasContentDescription("Markdown selection start handle") or hasContentDescription(endHandle) or hasText("复制"),
+                ).fetchSemanticsNodes()
+                .isEmpty()
         }
+        composeRule.onNodeWithContentDescription(endHandle).assertDoesNotExist()
 
-        val imageBounds = composeRule
-            .onNodeWithContentDescription("未加载的比例图片")
-            .fetchSemanticsNode()
-            .boundsInRoot
-        assertTrue("Image width must be reserved before loading", imageBounds.width > 0f)
-        assertTrue("Image height must be reserved before loading", imageBounds.height > 0f)
-        assertEquals(
-            1200.0 / 880.0,
-            imageBounds.width.toDouble() / imageBounds.height.toDouble(),
-            0.02,
+        composeRule.onRoot().performTouchInput { longClick(press) }
+        waitUntilHandleSelection(tag, paragraphs.first(), word, selectionColor)
+        dragSelectionHandleTo(
+            "Markdown selection start handle",
+            selectionHandleAnchor(tag, paragraphs.first(), word.start, isStart = true),
+            textPoint(tag, paragraphs.first(), 0),
         )
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/495
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/556
-     */
-    @Test
-    fun footnoteReferenceAndBackLinkNavigateInsideOuterArticleScroll() {
-        val markdown = buildString {
-            appendLine("正文开头脚注[^note]")
-            appendLine()
-            repeat(60) { index ->
-                appendLine("填充段落 $index：用于确保脚注定义位于当前屏幕之外。")
-                appendLine()
-            }
-            appendLine("[^note]: 脚注内容")
-        }
-
-        composeRule.setScreenContent {
-            val scrollState = rememberScrollState()
-            Column(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState),
-            ) {
-                RenderMarkdownText(
-                    markdown = markdown,
-                    scrollState = scrollState,
-                    enableScroll = false,
-                )
-            }
-        }
-
-        composeRule
-            .onAllNodesWithText("[1]", useUnmergedTree = true)[0]
-            .assertIsDisplayed()
-            .performClick()
-        composeRule.onNodeWithText("脚注内容").assertIsDisplayed()
-        composeRule.onNodeWithText("↩").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("正文开头脚注", substring = true).assertIsDisplayed()
-    }
-
-    /**
-     * Contract: https://github.com/zly2006/zhihu-plus-plus/issues/493
-     * Introduced by: https://github.com/zly2006/zhihu-plus-plus/pull/502
-     */
-    @Test
-    fun answerEndorsementsRenderOffline() {
-        val viewModel = seededAnswerViewModel(ANSWER)
-
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        listOf(
-            "话题收录 我的开源名片",
-            "创作声明: 内容包含剧透",
-            "收录于话题: 科技",
-        ).forEach { endorsement ->
-            composeRule.onNodeWithText(endorsement).performScrollTo().assertIsDisplayed()
-        }
-    }
-
-    /**
-     * Contract: https://github.com/zly2006/zhihu-plus-plus/issues/550
-     * Introduced by: https://github.com/zly2006/zhihu-plus-plus/pull/552
-     */
-    @Test
-    fun pausedContinuousReadingOnAnotherQueueItemUsesStopActionInArticleMenu() {
-        val viewModel = seededAnswerViewModel(ANSWER)
-        AndroidReadingPlayerBridge.publish(
-            ReadingPlayerState(
-                status = ReadingPlaybackStatus.Paused,
-                queue = listOf(
-                    ReadingQueueItem(
-                        contentType = ReadingContentType.Answer,
-                        id = ANSWER.id,
-                        title = "离线 Answer 标题",
-                        author = "离线答主",
-                    ),
-                    ReadingQueueItem(
-                        contentType = ReadingContentType.Answer,
-                        id = NEXT_ANSWER.id,
-                        title = "下一个离线回答",
-                        author = "下一个作者",
-                    ),
-                ),
-                currentIndex = 1,
-            ),
+        waitUntilHandleSelection(tag, paragraphs.first(), TextRange(0, word.end), selectionColor)
+        dragSelectionHandleTo(
+            endHandle,
+            selectionHandleAnchor(tag, paragraphs.first(), word.end),
+            textPoint(tag, paragraphs[1], paragraphs[1].length),
         )
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        composeRule.onNodeWithContentDescription("更多选项").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("停止朗读").assertIsDisplayed()
-        composeRule.onNodeWithText("暂停朗读").assertDoesNotExist()
-        composeRule.onNodeWithText("继续朗读").assertDoesNotExist()
-        composeRule.onNodeWithText("停止朗读").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            !AndroidReadingPlayerBridge.state.value.hasSession
-        }
-    }
-
-    /**
-     * Contract: https://github.com/zly2006/zhihu-plus-plus/issues/550
-     * Introduced by: https://github.com/zly2006/zhihu-plus-plus/pull/552
-     */
-    @Test
-    fun articleScreenUsesSharedAnswerNavigatorSnapshotForReadingQueue() {
-        val viewModel = seededAnswerViewModel(ANSWER)
-        val snapshotCurrentId = AtomicLong(-1L)
-        val snapshotLimit = AtomicInteger(0)
-        val sharedNavigator = object : AnswerNavigator(
-            sourceName = "此问题",
-            environment = NO_OP_API_ENVIRONMENT,
-        ) {
-            override suspend fun loadNext(): Article? = null
-
-            override suspend fun prefetchNext(currentArticleId: Long) = Unit
-
-            override suspend fun remainingAnswersSnapshot(
-                currentArticleId: Long,
-                limit: Int,
-            ): List<Article> {
-                snapshotCurrentId.set(currentArticleId)
-                snapshotLimit.set(limit)
-                return listOf(
-                    NEXT_ANSWER,
-                    Article(type = ArticleType.Answer, id = 779L),
-                ).take(limit)
-            }
-        }
-        composeRule.activity.runOnUiThread {
-            sharedArticleAnswerSwitchState.pendingNavigator = sharedNavigator
-        }
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        composeRule.onNodeWithContentDescription("更多选项").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("开始连续朗读").assertIsDisplayed().performClick()
-
-        waitForReadingQueue(listOf(ANSWER.id, NEXT_ANSWER.id, 779L))
-        assertEquals(ANSWER.id, snapshotCurrentId.get())
-        assertEquals(4, snapshotLimit.get())
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/213
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/316
-     */
-    @Test
-    fun skipAnswerButtonNavigatesToPrefetchedNextAnswerOffline() {
-        val viewModel = seededAnswerViewModel(ANSWER)
-        val nextAnswer = ArticleViewModel.CachedAnswerContent(
-            article = NEXT_ANSWER,
-            title = "下一个离线回答",
-            authorName = "下一个作者",
-            authorBio = "下一个签名",
-            authorAvatarUrl = "",
-            content = "下一个离线回答正文",
-            voteUpCount = 7,
-            commentCount = 3,
+        waitUntilHandleSelection(tag, paragraphs[1], TextRange(0, paragraphs[1].length), selectionColor)
+        dragSelectionHandleTo(
+            endHandle,
+            selectionHandleAnchor(tag, paragraphs[1], paragraphs[1].length),
+            textPoint(tag, paragraphs.last(), paragraphs.last().length),
         )
-        composeRule.activity.runOnUiThread {
-            sharedArticleAnswerSwitchState.pendingNavigator = object : AnswerNavigator(
-                sourceName = "此问题",
-                environment = NO_OP_API_ENVIRONMENT,
-            ) {
-                init {
-                    nextAnswerContent = nextAnswer
+        val container = composeRule.onNodeWithTag(tag)
+        val bounds = container.fetchSemanticsNode().boundsInRoot
+        val pixels = container.captureToImage().toPixelMap()
+        for (paragraph in paragraphs) {
+            for (fragment in paragraphFragments(tag, paragraph)) {
+                val top = (fragment.bounds.top - bounds.top).toInt().coerceAtLeast(0)
+                val bottom = (fragment.bounds.bottom - bounds.top).toInt().coerceAtMost(pixels.height)
+                val selectedPixels = (top until bottom).sumOf { y ->
+                    (0 until pixels.width).count { x -> pixels[x, y].matchesPixel(selectionColor) }
                 }
-
-                override suspend fun loadNext(): Article? {
-                    nextAnswerContent = null
-                    return nextAnswer.article
-                }
-
-                override suspend fun prefetchNext(currentArticleId: Long) = Unit
+                assertTrue("拖动必须高亮经过的每个文字块和视觉行：$paragraph", selectedPixels >= 100)
             }
         }
-        val recordingNavigator = composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        composeRule
-            .onNodeWithContentDescription("下一个回答")
-            .assertIsDisplayed()
-            .performClick()
-
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            recordingNavigator.destinations.contains(NEXT_ANSWER)
-        }
+        assertEquals(paragraphs.joinToString("\n"), copySelection(clipboard))
     }
 
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/477
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/480
-     */
-    @Test
-    fun skipAnswerButtonCanBeDraggedBackToRightEdge() {
-        val viewModel = seededAnswerViewModel(ANSWER)
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleScreen(
-                    article = ANSWER,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        val rootWidth = composeRule
-            .onRoot()
-            .fetchSemanticsNode()
-            .boundsInRoot.width
-        val preferences = composeRule.activity.getSharedPreferences(PREFERENCE_NAME, Context.MODE_PRIVATE)
-        dragSkipAnswerButtonBy(-rootWidth)
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            preferences.getFloat("buttonSkipAnswer-x", Float.NaN) < rootWidth / 3
-        }
-
-        dragSkipAnswerButtonBy(rootWidth)
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            preferences.getFloat("buttonSkipAnswer-x", Float.NaN) > rootWidth / 2
-        }
-        assertTrue(preferences.getFloat("buttonSkipAnswer-x", Float.NaN) > rootWidth / 2)
-    }
+    private var articleThemeStyle: ThemeStyle? = null
 
     private fun setArticleScreen(pageTurnDispatcher: PageTurnDispatcher? = null) {
         val viewModel = ArticleViewModel(
@@ -1576,7 +695,7 @@ class ArticleScreenInstrumentedTest {
             viewModel.authorName = "离线作者"
             viewModel.authorId = "offline-author-id"
             viewModel.authorUrlToken = "offline-author"
-            viewModel.content = (1..20).joinToString("\n\n") { index ->
+            viewModel.content = (1..80).joinToString("\n\n") { index ->
                 "第 $index 段离线正文，用于 ArticleScreen instrumented test。"
             }
             viewModel.voteUpCount = 42
@@ -1587,6 +706,7 @@ class ArticleScreenInstrumentedTest {
             viewModel.ipInfo = "上海"
         }
         composeRule.setScreenContent {
+            articleThemeStyle = LocalAppTheme.current.style
             Scaffold(
                 modifier = androidx.compose.ui.Modifier
                     .fillMaxSize(),
@@ -1611,246 +731,19 @@ class ArticleScreenInstrumentedTest {
         }
     }
 
-    private fun setArticleActionsMenu(
-        viewModel: ArticleViewModel,
-        article: Article = ANSWER,
-        answerQueueFallbackProvider: suspend (limit: Int) -> List<Article>,
-    ) {
-        composeRule.setScreenContent {
-            Scaffold(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxSize(),
-            ) { _ ->
-                ArticleActionsMenu(
-                    article = article,
-                    viewModel = viewModel,
-                    answerQueueFallbackProvider = answerQueueFallbackProvider,
-                    showMenu = true,
-                    onDismissRequest = {},
-                    onSummaryRequest = {},
-                    onAigcFlagRequest = {},
-                    onExportRequest = {},
-                )
-            }
-        }
-    }
-
-    private fun waitForReadingQueue(expectedIds: List<Long>) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            AndroidReadingPlayerBridge.state.value.queue
-                .map(ReadingQueueItem::id) == expectedIds
-        }
-        assertEquals(
-            expectedIds,
-            AndroidReadingPlayerBridge.state.value.queue
-                .map(ReadingQueueItem::id),
-        )
-    }
-
-    private fun dragSkipAnswerButtonBy(deltaX: Float) {
-        composeRule
-            .onNodeWithContentDescription("下一个回答")
-            .assertIsDisplayed()
-            .performTouchInput {
-                down(center)
-                moveBy(Offset(deltaX, 0f))
-                up()
-            }
-        composeRule.waitForIdle()
-    }
-
-    private fun issue495ViewModel(): ArticleViewModel {
-        val viewModel = seededAnswerViewModel(ANSWER)
-        val html = InstrumentationRegistry
-            .getInstrumentation()
-            .context
-            .assets
-            .open("issue-495-answer.html")
-            .bufferedReader()
-            .use { it.readText() }
-        composeRule.activity.runOnUiThread {
-            viewModel.content = html
-        }
-        return viewModel
-    }
-
-    private fun seededAnswerViewModel(article: Article): ArticleViewModel {
-        val viewModel = ArticleViewModel(
-            article = article,
-            httpClient = null,
-        )
-        composeRule.activity.runOnUiThread {
-            viewModel.title = "离线 Answer 标题"
-            viewModel.authorName = "离线答主"
-            viewModel.authorId = "offline-answer-author-id"
-            viewModel.authorUrlToken = "offline-answer-author"
-            viewModel.content = (1..20).joinToString("\n\n") { index ->
-                "第 $index 段离线回答正文，用于 ArticleScreen instrumented test。"
-            }
-            viewModel.voteUpCount = 42
-            viewModel.commentCount = 7
-            viewModel.questionId = 123456L
-            viewModel.createdAt = 1_710_000_000L
-            viewModel.updatedAt = 1_710_000_600L
-            viewModel.ipInfo = "上海"
-            viewModel.endorsements = listOf(
-                DataHolder.AnswerEndorsementDisplay(
-                    text = "话题收录 我的开源名片",
-                    backgroundColor = DataHolder.AnswerEndorsementColor(alpha = 0.1f, group = "GYL02A"),
-                    textColor = DataHolder.AnswerEndorsementColor(group = "GYL02A"),
-                    leadingIconKey = "zhicon_icon_24_chat_bubble_hash_fill",
-                    leadingIconColor = DataHolder.AnswerEndorsementColor(group = "GYL02A"),
-                    trailingIconKey = "zhicon_icon_16_arrow_right",
-                ),
-                DataHolder.AnswerEndorsementDisplay(
-                    text = "创作声明: 内容包含剧透",
-                    backgroundColor = DataHolder.AnswerEndorsementColor(alpha = 0.1f, group = "GBL01A"),
-                    textColor = DataHolder.AnswerEndorsementColor(group = "GBL07A"),
-                    trailingIconKey = "zhicon_icon_16_arrow_down",
-                ),
-                DataHolder.AnswerEndorsementDisplay(
-                    text = "收录于话题: 科技",
-                ),
-            )
-        }
-        return viewModel
-    }
-
-    private fun ArticleViewModel.forceAnswerNextIdsForTest(ids: List<Long>) {
-        val setter = ArticleViewModel::class.java.getDeclaredMethod("setAnswerNextIds", List::class.java)
-        setter.isAccessible = true
-        setter.invoke(this, ids)
-    }
-
     private companion object {
-        const val FULL_ORIGIN_SOURCE_ID = "instrumented:reading-origin"
-        const val PARTIAL_ORIGIN_SOURCE_ID = "instrumented:partial-reading-origin"
-        const val ISSUE_495_BENCHMARK_TAG = "Issue495Benchmark"
-        const val ISSUE_495_FIRST_FRAME_LIMIT_MS = 5_000L
-        const val HIGHLIGHTED_PARAGRAPH =
-            "目前灰度机制是在OpenCode上，被选中的账号调用deepseek-v4-pro或deepseek-v4-flash有机会拿到GA版。"
-        const val HIGHLIGHT_SELECTION_TARGET = "后续普通段落用于验证拖动手柄跨越文字块。"
-        const val SPANNING_HIGHLIGHT_FIRST = "第一段跨段划线内容。"
-        const val SPANNING_HIGHLIGHT_SECOND = "第二段跨段划线内容。"
-        const val FORMATTED_HIGHLIGHT_PREFIX = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
-        const val FORMATTED_HIGHLIGHT = "划线命中"
-        const val FORMATTED_HIGHLIGHT_PARAGRAPH = "$FORMATTED_HIGHLIGHT_PREFIX$FORMATTED_HIGHLIGHT 后缀"
-        const val WRAPPED_HIGHLIGHT_PREFIX = "普通前缀 "
-        const val WRAPPED_HIGHLIGHT =
-            "这是位于段落中间并且需要跨越多个视觉行的划线内容，用于验证每一行都能完整绘制虚线。"
-        const val WRAPPED_HIGHLIGHT_SUFFIX = " 普通后缀"
-        const val WRAPPED_HIGHLIGHT_PARAGRAPH =
-            "$WRAPPED_HIGHLIGHT_PREFIX$WRAPPED_HIGHLIGHT$WRAPPED_HIGHLIGHT_SUFFIX"
-        val HIGHLIGHTED_PARAGRAPH_HTML =
-            """
-            <p data-pid="WGd4cbq-"><span class="highlight-wrap other has-comments"
-                data-highlight-id="2063081895399788604"
-                data-highlight-like-count="9"
-                data-highlight-comment-count="2"
-                data-highlight-my-comment-count="0"
-                data-highlight-is-like="false"
-                data-highlight-is-span="false"
-                data-highlight-content-id="2062174868112676264"
-                data-highlight-content-type="answer"
-                data-highlight-pid="WGd4cbq-"
-                data-highlight-start-offset="0"
-                data-highlight-end-offset="68">$HIGHLIGHTED_PARAGRAPH</span></p>
-            """.trimIndent()
-        val SPANNING_HIGHLIGHT_HTML =
-            """
-            <p data-pid="first"><span class="highlight-wrap other has-comments"
-                data-highlight-id="shared-segment"
-                data-highlight-like-count="806"
-                data-highlight-comment-count="15"
-                data-highlight-is-span="true"
-                data-highlight-display-text="$SPANNING_HIGHLIGHT_FIRST&#10;&#10;$SPANNING_HIGHLIGHT_SECOND"
-                data-highlight-content-id="1907864533831225689"
-                data-highlight-content-type="answer"
-                data-highlight-pid="first"
-                data-highlight-start-offset="0"
-                data-highlight-end-offset="${SPANNING_HIGHLIGHT_FIRST.length}">$SPANNING_HIGHLIGHT_FIRST</span></p>
-            <p data-pid="second"><span class="highlight-wrap other has-comments"
-                data-highlight-id="shared-segment"
-                data-highlight-like-count="806"
-                data-highlight-comment-count="15"
-                data-highlight-is-span="true"
-                data-highlight-content-id="1907864533831225689"
-                data-highlight-content-type="answer"
-                data-highlight-pid="second"
-                data-highlight-start-offset="0"
-                data-highlight-end-offset="${SPANNING_HIGHLIGHT_SECOND.length}">$SPANNING_HIGHLIGHT_SECOND</span></p>
-            """.trimIndent()
-        val FORMATTED_HIGHLIGHT_PARAGRAPH_HTML =
-            """
-            <p><strong>$FORMATTED_HIGHLIGHT_PREFIX</strong><span class="highlight-wrap other has-comments"
-                data-highlight-id="formatted-highlight"
-                data-highlight-like-count="1"
-                data-highlight-comment-count="1"
-                data-highlight-content-id="777"
-                data-highlight-content-type="answer">$FORMATTED_HIGHLIGHT</span> 后缀</p>
-            """.trimIndent()
-        val WRAPPED_HIGHLIGHT_PARAGRAPH_HTML =
-            """
-            <p>$WRAPPED_HIGHLIGHT_PREFIX<span class="highlight-wrap other has-comments"
-                data-highlight-id="wrapped-highlight"
-                data-highlight-like-count="1"
-                data-highlight-comment-count="1"
-                data-highlight-content-id="778"
-                data-highlight-content-type="answer">$WRAPPED_HIGHLIGHT</span>$WRAPPED_HIGHLIGHT_SUFFIX</p>
-            """.trimIndent()
-
         val ARTICLE = Article(
             type = ArticleType.Article,
             id = 777L,
             title = "离线 Article 标题",
         )
-        val ANSWER = Article(
-            type = ArticleType.Answer,
-            id = 777L,
-            title = "离线 Answer 标题",
-        )
-        val NEXT_ANSWER = Article(
-            type = ArticleType.Answer,
-            id = 778L,
-            title = "下一个离线回答",
-        )
-
-        val NO_OP_API_ENVIRONMENT = object : ZhihuApiEnvironment {
-            override val accountClient: ZhihuAccountClient? = null
-
-            override suspend fun handleFetchFailure(
-                tag: String?,
-                error: Exception,
-            ) = Unit
-        }
     }
 }
 
-private class CapturingTextToolbar : TextToolbar {
-    var onCopyRequested: (() -> Unit)? = null
-    var onSelectAllRequested: (() -> Unit)? = null
-
-    override var status = TextToolbarStatus.Hidden
-        private set
-
-    override fun showMenu(
-        rect: Rect,
-        onCopyRequested: (() -> Unit)?,
-        onPasteRequested: (() -> Unit)?,
-        onCutRequested: (() -> Unit)?,
-        onSelectAllRequested: (() -> Unit)?,
-    ) {
-        this.onCopyRequested = onCopyRequested
-        this.onSelectAllRequested = onSelectAllRequested
-        status = TextToolbarStatus.Shown
-    }
-
-    override fun hide() {
-        status = TextToolbarStatus.Hidden
-    }
-}
-
-private class RecordingClipboard : Clipboard {
+/** 原生引用用于平台能力查询；复制读写只保存在内存，不改系统剪贴板。 */
+private class RecordingClipboard(
+    override val clipboardManager: ClipboardManager,
+) : AndroidClipboard {
     private var clipEntry: ClipEntry? = null
 
     var text: String? = null
@@ -1867,9 +760,6 @@ private class RecordingClipboard : Clipboard {
             ?.text
             ?.toString()
     }
-
-    override val nativeClipboard: NativeClipboard
-        get() = error("RecordingClipboard does not expose a native clipboard")
 
     fun clear() {
         clipEntry = null

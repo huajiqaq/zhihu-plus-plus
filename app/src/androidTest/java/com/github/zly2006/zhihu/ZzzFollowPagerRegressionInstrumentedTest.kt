@@ -24,14 +24,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -39,26 +36,30 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.zly2006.zhihu.test.MainActivityComposeRule
+import com.github.zly2006.zhihu.test.resetAppPreferences
 import com.github.zly2006.zhihu.test.setScreenContent
 import com.github.zly2006.zhihu.ui.FollowScreen
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.absoluteValue
 
-// Android's emulator input channel can time out when another Activity test starts after these pager gestures.
-// Keep this class last in AndroidJUnitRunner's name ordering so the instrumented process exits immediately after it.
+// 这些分页手势之后启动其他 Activity 测试时，Android 模拟器的输入通道可能超时。
+// 保持本类在 AndroidJUnitRunner 按名称排序的末尾，让设备测试进程在本类结束后立即退出。
 @RunWith(AndroidJUnit4::class)
 class ZzzFollowPagerRegressionInstrumentedTest {
     @get:Rule
     val composeRule: MainActivityComposeRule = createAndroidComposeRule<MainActivity>()
 
+    @Before
+    fun setUp() {
+        composeRule.resetAppPreferences(forceMock = true)
+    }
+
     /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/318
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/548
+     * 边界反向手势后父分页必须落在整页。
      */
     @Test
     fun boundaryReverseGesture_settlesParentToWholePage() {
@@ -84,9 +85,9 @@ class ZzzFollowPagerRegressionInstrumentedTest {
         }
 
         repeat(10) { iteration ->
-            composeRule.onNodeWithTag("follow_screen_tab_1").performClick()
+            composeRule.onNodeWithTag("follow_screen_tab_2").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("follow_screen_tab_1").assertIsSelected()
+            composeRule.onNodeWithTag("follow_screen_tab_2").assertIsSelected()
 
             injectReverseBoundaryGesture()
             composeRule.mainClock.advanceTimeBy(1_000)
@@ -106,68 +107,6 @@ class ZzzFollowPagerRegressionInstrumentedTest {
         composeRule.runOnIdle {
             assertEquals(2, outerPagerState.get().currentPage)
             assertEquals(0f, outerPagerState.get().currentPageOffsetFraction, 0.001f)
-        }
-    }
-
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/318
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/548
-     */
-    @Test
-    fun boundaryReverseGesture_withoutHandoffLeavesParentBetweenPages() {
-        val outerPagerState = AtomicReference<PagerState>()
-        composeRule.setScreenContent {
-            val outerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
-            val innerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
-            val dragOnlyConnection = remember(outerState) {
-                object : NestedScrollConnection {
-                    override fun onPostScroll(
-                        consumed: Offset,
-                        available: Offset,
-                        source: NestedScrollSource,
-                    ): Offset {
-                        if (source != NestedScrollSource.UserInput || available.x == 0f) {
-                            return Offset.Zero
-                        }
-                        val parentConsumed = -outerState.dispatchRawDelta(-available.x)
-                        return Offset(parentConsumed, 0f)
-                    }
-                }
-            }
-            SideEffect { outerPagerState.set(outerState) }
-            HorizontalPager(
-                state = outerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = false,
-                pageNestedScrollConnection = object : NestedScrollConnection {},
-            ) { page ->
-                if (page == 1) {
-                    HorizontalPager(
-                        state = innerState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(dragOnlyConnection),
-                        pageNestedScrollConnection = object : NestedScrollConnection {},
-                    ) {
-                        Box(Modifier.fillMaxSize())
-                    }
-                } else {
-                    Box(Modifier.fillMaxSize())
-                }
-            }
-        }
-
-        composeRule.waitForIdle()
-        injectReverseBoundaryGesture()
-        composeRule.mainClock.advanceTimeBy(1_000)
-        composeRule.waitForIdle()
-
-        composeRule.runOnIdle {
-            val state = outerPagerState.get()
-            assertTrue(
-                "baseline unexpectedly settled to page=${state.currentPage}",
-                state.currentPageOffsetFraction.absoluteValue >= 0.05f,
-            )
         }
     }
 

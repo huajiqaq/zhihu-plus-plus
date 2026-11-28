@@ -19,19 +19,28 @@ package com.github.zly2006.zhihu.test
 
 import android.content.Context
 import android.os.Bundle
+import com.github.zly2006.zhihu.ZhihuInstrumentedTestApplication
 import com.github.zly2006.zhihu.account.ZhihuAccountProfileSnapshot
 import com.github.zly2006.zhihu.account.ZhihuAccountRepository
 import com.github.zly2006.zhihu.account.ZhihuAccountSession
-import com.github.zly2006.zhihu.account.ZhihuAccountSessionStore
-import com.github.zly2006.zhihu.account.androidZhihuAccountStore
+import com.github.zly2006.zhihu.account.ZhihuAccountStore
 import com.github.zly2006.zhihu.data.Person
 import com.github.zly2006.zhihu.data.ZHIHU_ANDROID_USER_AGENT
 import com.github.zly2006.zhihu.data.ZhihuJson
+import com.github.zly2006.zhihu.i18n.APP_LANGUAGE_KEY
 import com.github.zly2006.zhihu.ui.PREFERENCE_NAME
+import java.io.File
+import java.util.UUID
+import kotlinx.io.files.Path
 import kotlinx.serialization.json.encodeToJsonElement
 
-object InstrumentedTestEnvironment {
-    const val DATA_MODE_ARG = "zhpp_data_mode"
+val Context.instrumentedTestEnvironment: InstrumentedTestEnvironment
+    get() = (applicationContext as ZhihuInstrumentedTestApplication).environment
+
+class InstrumentedTestEnvironment {
+    companion object {
+        const val DATA_MODE_ARG = "zhpp_data_mode"
+    }
 
     enum class DataMode {
         MOCK,
@@ -39,27 +48,65 @@ object InstrumentedTestEnvironment {
     }
 
     private var currentDataMode: DataMode = DataMode.MOCK
+    var installedDataMode: DataMode? = null
+        private set
+    private var currentAccountStore: ZhihuAccountStore? = null
+    private var mockDirectory: File? = null
+
+    val accountStore: ZhihuAccountStore
+        get() = checkNotNull(currentAccountStore) { "设备测试账号根对象尚未初始化" }
 
     fun configureFromArguments(arguments: Bundle?) {
         currentDataMode = when (arguments?.getString(DATA_MODE_ARG)?.trim()?.lowercase()) {
             "real" -> DataMode.REAL
             else -> DataMode.MOCK
         }
-        ZhihuMockApi.install(enabled = currentDataMode == DataMode.MOCK)
     }
 
     fun isMockMode(): Boolean = currentDataMode == DataMode.MOCK
 
-    fun reseed(context: Context) {
+    fun reseed(context: Context, forceMock: Boolean = false) {
+        val dataMode = if (forceMock) DataMode.MOCK else currentDataMode
+        if (installedDataMode != dataMode || currentAccountStore == null) {
+            // 模拟账号根对象不能读取或覆盖手工恢复的真实 account.json。
+            val directory = if (dataMode == DataMode.MOCK) {
+                File(context.cacheDir, "zhpp-instrument-account-${UUID.randomUUID()}").also {
+                    check(it.mkdir()) { "创建设备测试的隔离账号目录失败" }
+                }
+            } else {
+                null
+            }
+            val engine = if (dataMode == DataMode.MOCK) ZhihuMockApi.mockEngine() else null
+            val store = try {
+                ZhihuAccountStore(
+                    ZhihuAccountRepository(Path((directory ?: context.filesDir).path, "account.json")),
+                    engine,
+                )
+            } catch (error: Throwable) {
+                runCatching { directory?.deleteRecursively() }.exceptionOrNull()?.let { if (it !== error) error.addSuppressed(it) }
+                throw error
+            }
+            val previousStore = currentAccountStore
+            val previousDirectory = mockDirectory
+            currentAccountStore = store
+            installedDataMode = dataMode
+            mockDirectory = directory
+            previousStore?.close()
+            previousDirectory?.let { check(it.deleteRecursively()) { "删除设备测试账号目录失败" } }
+        }
+
         context
             .getSharedPreferences(PREFERENCE_NAME, Context.MODE_PRIVATE)
             .edit()
             .clear()
+            .putString(APP_LANGUAGE_KEY, "zh")
             .putBoolean("allowTelemetry", false)
             .putLong("last_main_launch_timestamp", System.currentTimeMillis())
             .commit()
 
-        when (currentDataMode) {
+        ZhihuMockApi.reset(enabled = dataMode == DataMode.MOCK)
+
+        when (dataMode) {
             DataMode.MOCK -> {
                 val self = Person(
                     id = "android-test-user-id",
@@ -70,7 +117,7 @@ object InstrumentedTestEnvironment {
                     headline = "androidTest seeded login state",
                     avatarUrl = "",
                 )
-                androidZhihuAccountStore(context).save(
+                accountStore.save(
                     ZhihuAccountSession(
                         login = true,
                         username = "AndroidTestUser",
@@ -80,45 +127,30 @@ object InstrumentedTestEnvironment {
                             "_xsrf" to "android-test-xsrf",
                         ),
                         userAgent = ZHIHU_ANDROID_USER_AGENT,
-                        self = ZhihuJson.json.encodeToJsonElement(self),
                         profile = ZhihuAccountProfileSnapshot(
-                            id = "android-test-user-id",
-                            userType = "people",
-                            urlToken = "android-test-user",
-                            name = "AndroidTestUser",
-                            avatarUrl = "",
+                            id = self.id,
+                            name = self.name,
+                            urlToken = self.urlToken,
+                            userType = self.userType,
+                            avatarUrl = self.avatarUrl,
                         ),
+                        self = ZhihuJson.json.encodeToJsonElement(self),
                     ),
                 )
-                ZhihuMockApi.reset()
             }
 
-            DataMode.REAL -> {
-                val secretAccountData = loadRealAccountData(context)
-                androidZhihuAccountStore(context).save(
-                    secretAccountData.copy(
-                        login = secretAccountData.login || secretAccountData.cookies.isNotEmpty(),
-                        userAgent = secretAccountData.userAgent.ifBlank { ZHIHU_ANDROID_USER_AGENT },
-                    ),
-                )
-                ZhihuMockApi.reset()
+            DataMode.REAL -> check(accountStore.session.login) {
+                "真实数据模式要求预先提供当前多账号结构且已登录的账号文件"
             }
         }
     }
 
-    private fun loadRealAccountData(context: Context): ZhihuAccountSession = try {
-        val file = context.filesDir.resolve("account.json")
-        ZhihuAccountRepository(object : ZhihuAccountSessionStore {
-            override fun readText(): String = file.readText()
-
-            override fun writeText(text: String) = error("Read-only real-account fixture")
-
-            override fun delete() = error("Read-only real-account fixture")
-        }).load().also { require(it.cookies.isNotEmpty()) { "Missing restored account cookies" } }
-    } catch (e: Exception) {
-        throw IllegalStateException(
-            "Real-data mode requires account JSON restored manually to target app files/account.json before instrumentation",
-            e,
-        )
+    fun close() {
+        currentAccountStore?.close()
+        currentAccountStore = null
+        installedDataMode = null
+        ZhihuMockApi.reset(enabled = false)
+        mockDirectory?.let { check(it.deleteRecursively()) { "删除设备测试账号目录失败" } }
+        mockDirectory = null
     }
 }

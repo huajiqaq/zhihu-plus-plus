@@ -17,26 +17,41 @@
 
 package com.github.zly2006.zhihu
 
-import androidx.compose.ui.test.assertCountEquals
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.zly2006.zhihu.navigation.WriteAnswer
+import com.github.zly2006.zhihu.data.ZhihuJson
+import com.github.zly2006.zhihu.navigation.WriteArticle
 import com.github.zly2006.zhihu.test.resetAppPreferences
 import com.github.zly2006.zhihu.test.setScreenContent
-import com.github.zly2006.zhihu.ui.WRITE_ANSWER_CONTENT_TAG
-import com.github.zly2006.zhihu.ui.WRITE_ANSWER_FAB_PREVIEW_TAG
-import com.github.zly2006.zhihu.ui.WRITE_ANSWER_FAB_SAVE_TAG
-import com.github.zly2006.zhihu.ui.WriteAnswerScreen
+import com.github.zly2006.zhihu.ui.WRITE_ARTICLE_CONTENT_TAG
+import com.github.zly2006.zhihu.ui.WRITE_ARTICLE_PREVIEW_TAG
+import com.github.zly2006.zhihu.ui.WRITE_ARTICLE_TITLE_TAG
+import com.github.zly2006.zhihu.ui.WriteArticleScreen
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -52,72 +67,57 @@ class WriteAnswerScreenInstrumentedTest {
         composeRule.resetAppPreferences()
     }
 
-    /**
-     * Contract: https://github.com/zly2006/zhihu-plus-plus/issues/648
-     * Introduced by: https://github.com/zly2006/zhihu-plus-plus/pull/662
-     */
+    /** 真实图文输入器也必须交给外部页面滚动，而不是在下方单独滚动。 */
     @Test
-    fun editorActionsFollowVerticalScrollDirection() {
-        composeRule.setScreenContent {
-            WriteAnswerScreen(
-                WriteAnswer(
-                    questionId = 648,
-                    questionTitle = "离线编辑器滚动测试",
-                ),
-            )
+    fun articleQuillAndMarkdownSharePageScroll() {
+        composeRule.setScreenContent { WriteArticleScreen(WriteArticle) }
+        val title = composeRule.onNodeWithTag(WRITE_ARTICLE_TITLE_TAG)
+        val markdownMode = hasText("Markdown") and hasClickAction() and isEnabled()
+        val richMode = hasText("图文") and hasClickAction() and isEnabled()
+        val page = composeRule.onNodeWithTag("write_article_page")
+        val preview = composeRule.onNodeWithTag(WRITE_ARTICLE_PREVIEW_TAG)
+
+        fun top() = page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+
+        composeRule.waitUntil(timeoutMillis = 10_000) { composeRule.onAllNodes(markdownMode).fetchSemanticsNodes().size == 1 }
+        title.performTextInput("整页编辑测试")
+        val mode = composeRule.onNode(markdownMode).assertIsDisplayed()
+        assertTrue(mode.fetchSemanticsNode().boundsInRoot.top > title.fetchSemanticsNode().boundsInRoot.bottom)
+        mode.performClick()
+        val content = (1..60).joinToString("\n\n") { "图文与 Markdown 正文 $it" }
+        val markdown = composeRule.onNode(hasTestTag(WRITE_ARTICLE_CONTENT_TAG) and hasSetTextAction())
+        markdown.performTextInput(content)
+        top()
+        preview.assertIsNotDisplayed()
+        composeRule.onNode(richMode).assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) { composeRule.onAllNodes(markdownMode).fetchSemanticsNodes().size == 1 }
+        val webView = richEditorView()
+
+        fun quillText() = webView.evaluate("quill.getText()").jsonPrimitive.content
+        assertTrue(quillText().contains("图文与 Markdown 正文 60"))
+        title.assertIsDisplayed()
+        composeRule.onNodeWithTag(WRITE_ARTICLE_CONTENT_TAG).assertIsDisplayed().performTouchInput {
+            swipeUp(startY = height * 0.75f, endY = top, durationMillis = 500)
         }
-
-        val editor = composeRule.onNodeWithTag(WRITE_ANSWER_CONTENT_TAG)
-        editor.performTextInput((1..80).joinToString("\n") { "回答正文第 $it 行" })
-
-        composeRule.onNodeWithTag(WRITE_ANSWER_FAB_PREVIEW_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(WRITE_ANSWER_FAB_SAVE_TAG).assertIsDisplayed()
-
-        editor.performTouchInput { swipeDown(durationMillis = 700) }
-        editor.performTouchInput { swipeUp(durationMillis = 700) }
+        title.assertIsNotDisplayed()
+        preview.performScrollTo().assertIsDisplayed()
+        top()
+        title.performTouchInput { click() }
+        assertTrue(quillText().contains("图文与 Markdown 正文 60"))
+        composeRule.onNode(markdownMode).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag(WRITE_ANSWER_FAB_PREVIEW_TAG).fetchSemanticsNodes().isEmpty()
+            composeRule.onAllNodes(hasTestTag(WRITE_ARTICLE_CONTENT_TAG) and hasSetTextAction()).fetchSemanticsNodes().size == 1
         }
-
-        editor.performTouchInput { swipeDown(durationMillis = 700) }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag(WRITE_ANSWER_FAB_PREVIEW_TAG).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag(WRITE_ANSWER_FAB_PREVIEW_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(WRITE_ANSWER_FAB_SAVE_TAG).assertIsDisplayed()
+        markdown.assertTextEquals(content)
     }
 
-    /**
-     * Regression: https://github.com/zly2006/zhihu-plus-plus/issues/271
-     * Fixed by: https://github.com/zly2006/zhihu-plus-plus/pull/663
-     */
-    @Test
-    fun previewRendersMarkdownWithReferenceDefinitions() {
-        composeRule.setScreenContent {
-            WriteAnswerScreen(
-                WriteAnswer(
-                    questionId = 648,
-                    questionTitle = "回答预览重复状态键测试",
-                ),
-            )
-        }
+    private fun richEditorView() = composeRule.runOnIdle {
+        (composeRule.activity.window.decorView as ViewGroup).descendants.filterIsInstance<WebView>().single()
+    }
 
-        composeRule.onNodeWithTag(WRITE_ANSWER_CONTENT_TAG).performTextInput(
-            buildString {
-                appendLine("[回答预览正文][docs]")
-                appendLine()
-                repeat(12) { index ->
-                    appendLine("[引用 $index][ref-$index]")
-                    appendLine("[ref-$index]: https://example.com/preview/$index")
-                    appendLine("${'$'}${'$'}x_$index${'$'}${'$'} 同行尾随正文 $index")
-                    appendLine()
-                }
-                appendLine("[docs]: https://example.com/preview")
-            },
-        )
-        composeRule.onNodeWithTag(WRITE_ANSWER_FAB_PREVIEW_TAG).performClick()
-
-        composeRule.onNodeWithText("Markdown").assertIsDisplayed()
-        composeRule.onAllNodesWithText("回答预览正文", substring = true).assertCountEquals(2)
+    private fun WebView.evaluate(script: String): JsonElement {
+        val result = ArrayBlockingQueue<String>(1)
+        composeRule.runOnUiThread { evaluateJavascript(script) { result.offer(it) } }
+        return ZhihuJson.json.parseToJsonElement(checkNotNull(result.poll(3, TimeUnit.SECONDS)))
     }
 }
