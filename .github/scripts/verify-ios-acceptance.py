@@ -200,9 +200,11 @@ def live_progress(line):
     text = line.strip()
     if re.fullmatch(r'> Task :[\w.:-]+(?: (?:UP-TO-DATE|FROM-CACHE|NO-SOURCE|SKIPPED|FAILED))?', text):
         return text
-    if re.match(r'^(?:error:|e: |xcodebuild: error:|[^\s=]+:\d+(?::\d+)?: error:)', text):
+    if re.match(r'^(?:error:|e: |xcodebuild: error:|[^\s=]+:\d+(?::\d+)?: error:|\* (?:What went wrong|Where):|(?:>\s*)*(?:Could not |Cannot |Unable to |A problem occurred |Execution failed |Plugin \[|Failed to |No matching |Unknown host))', text):
         if re.search(r'\b[A-Z_][A-Z_0-9]*\\?=|\b(?:export|xcodebuild|gradlew|swift-frontend)\s', text):
             return 'Error (command or environment omitted; see stage log)'
+        text = re.sub(r'(https?://)[^\s/]+@', r'\1', text)
+        text = re.sub(r'(https?://[^\s?#]+)[?#][^\s]*', r'\1', text)
         return text[:800]
     if re.match(r'^(?:\*\* (?:BUILD|TEST)|BUILD (?:SUCCESSFUL|FAILED)|FAILURE:|Test (?:Case|Suite) |Testing (?:started|failed))', text):
         return text[:800]
@@ -818,8 +820,12 @@ def self_check():
                  '/usr/bin/xcodebuild TOKEN=secret', '    JAVA_HOME = /private', 'ZHIHU_GRADLE_JVMARGS=-Xmx8g'):
         assert live_progress(line) is None
     for line in ('> Task :shared:linkReleaseFrameworkIosArm64', '> Task :shared:compileKotlinIosArm64 FROM-CACHE',
-                 'error: Compilation failed', '/source/Test.swift:4:2: error: failed', '** TEST FAILED **'):
+                 'error: Compilation failed', '/source/Test.swift:4:2: error: failed', '** TEST FAILED **',
+                 '* What went wrong:', '> Could not resolve all files for configuration :classpath.',
+                 '> Could not GET https://repo.example.test/library.pom'):
         assert live_progress(line) == line
+    assert live_progress('> Could not GET https://user:synthetic@repo.example.test/library.pom?token=synthetic') == '> Could not GET https://repo.example.test/library.pom'
+    assert live_progress('Could not run gradlew TOKEN=synthetic') == 'Error (command or environment omitted; see stage log)'
     assert live_progress('PhaseScriptExecution Build Shared /private/build/script.sh') == 'PhaseScriptExecution'
     with tempfile.TemporaryDirectory(prefix='zhpp-ipa-self-check-') as temporary:
         work = Path(temporary)
