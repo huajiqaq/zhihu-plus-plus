@@ -109,7 +109,8 @@
         }
         /* Material3 ButtonSmallTokens: CornerFull -> CornerSmall (8dp), without bounce. */
         :root[data-zhihu-dialog-skin="m3e"] dialog.zhihu-dialog > .zhihu-dialog-actions > button {
-            border-radius: 22px;
+            border-radius: 22px; cursor: default;
+            -webkit-user-select: none; user-select: none;
             transition: background-color 120ms ease-out, border-radius 200ms cubic-bezier(.2, 0, 0, 1);
         }
         :root[data-zhihu-dialog-skin="m3e"] dialog.zhihu-dialog > .zhihu-dialog-actions > button:enabled:active {
