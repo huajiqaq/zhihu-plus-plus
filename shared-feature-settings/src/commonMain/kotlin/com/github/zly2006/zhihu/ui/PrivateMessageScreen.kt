@@ -25,6 +25,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -45,6 +46,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
@@ -72,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -91,9 +94,13 @@ import com.github.zly2006.zhihu.notification.rememberNotificationSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppCompactTopBar
+import com.github.zly2006.zhihu.ui.components.AppDialog
 import com.github.zly2006.zhihu.ui.components.AppDimens
+import com.github.zly2006.zhihu.ui.components.AppDropdownMenu
+import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppFilledTonalIconButton
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppSpinner
@@ -109,6 +116,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 const val PRIVATE_MESSAGE_BACK_BUTTON_TAG = "private_message_back_button"
+
+private enum class PrivateMessageAction { Delete, Withdraw }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,6 +145,9 @@ fun PrivateMessageScreen(destination: Notification.Message) {
     ) { mutableMapOf<String, TextFieldState>() }
     val draft = drafts.getOrPut(accountId) { TextFieldState() }
     var nowEpochSeconds by remember { mutableLongStateOf(Clock.System.now().epochSeconds) }
+    var actionTarget by remember(accountClient, destination.peerId) { mutableStateOf<ZhihuPrivateMessage?>(null) }
+    var pendingAction by remember(accountClient, destination.peerId) { mutableStateOf(PrivateMessageAction.Delete) }
+    val selfId = accountStore.session.profile?.id.orEmpty()
 
     LaunchedEffect(viewModel, listState) {
         var previousLatestId = viewModel.allData.firstOrNull()?.stableId
@@ -240,10 +252,50 @@ fun PrivateMessageScreen(destination: Notification.Message) {
                         peer = viewModel.peer,
                         selfAvatarUrl = selfAvatarUrl,
                         nowEpochSeconds = nowEpochSeconds,
+                        actionsEnabled = !viewModel.isMutating,
+                        onDelete = if (message.canDelete) ({
+                            pendingAction = PrivateMessageAction.Delete
+                            actionTarget = message
+                        }) else null,
+                        onWithdraw = if (message.canWithdraw(selfId, nowEpochSeconds)) ({
+                            pendingAction = PrivateMessageAction.Withdraw
+                            actionTarget = message
+                        }) else null,
                     )
                 }
             }
         }
+    }
+    actionTarget?.let { target ->
+        val withdrawing = pendingAction == PrivateMessageAction.Withdraw
+        AppDialog(
+            title = if (withdrawing) NotificationsStrings.privateWithdrawTitle else NotificationsStrings.privateDeleteTitle,
+            summary = if (withdrawing) NotificationsStrings.privateWithdrawSummary else NotificationsStrings.privateDeleteSummary,
+            confirmText = if (withdrawing) NotificationsStrings.privateWithdraw else NotificationsStrings.privateDelete,
+            dismissText = NotificationsStrings.cancel,
+            destructive = true,
+            confirmEnabled = !viewModel.isMutating && (!withdrawing || target.canWithdraw(selfId, nowEpochSeconds)),
+            onDismissRequest = { if (!viewModel.isMutating) actionTarget = null },
+            onConfirm = {
+                if (!viewModel.isMutating && accountStore.client === accountClient) {
+                    coroutineScope.launch {
+                        val succeeded = if (withdrawing) {
+                            viewModel.withdrawMessage(target, environment)
+                        } else {
+                            viewModel.deleteMessage(target, environment)
+                        }
+                        if (accountStore.client !== accountClient) return@launch
+                        if (succeeded) {
+                            actionTarget = null
+                        } else {
+                            userMessages.showMessage(
+                                viewModel.mutationError ?: if (withdrawing) NotificationsStrings.privateWithdrawFailed else NotificationsStrings.privateDeleteFailed,
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -311,6 +363,9 @@ internal fun PrivateMessageBubble(
     peer: MobileNotificationAuthor?,
     selfAvatarUrl: String,
     nowEpochSeconds: Long,
+    actionsEnabled: Boolean,
+    onDelete: (() -> Unit)?,
+    onWithdraw: (() -> Unit)?,
 ) {
     val incoming = message.sender?.let { sender ->
         (!sender.id.isNullOrBlank() && (sender.id == destination.peerId || sender.id == peer?.id)) ||
@@ -323,6 +378,18 @@ internal fun PrivateMessageBubble(
     }
     val navigator = LocalNavigator.current
     val skin = LocalAppSkinTokens.current
+    if (message.isCanceled) {
+        Text(
+            text = message.content.ifBlank { NotificationsStrings.privateCanceled },
+            style = MaterialTheme.typography.bodySmall,
+            color = skin.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+            modifier = conversationColumnModifier
+                .testTag("private_message_${message.stableId}")
+                .padding(vertical = AppDimens.Space8),
+        )
+        return
+    }
     val miuix = settingSkinIsMiuix()
     val bubbleColor = when {
         incoming -> MaterialTheme.colorScheme.surfaceContainerLow
@@ -374,20 +441,50 @@ internal fun PrivateMessageBubble(
                     )
                 }
             }
-            Text(
-                text = if (showFullTime) {
-                    formatFullDateTime(message.createdTime)
-                } else {
-                    formatRelativeTime(message.createdTime, nowEpochSeconds)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = skin.onSurfaceVariantSummary,
-                modifier = Modifier
-                    .testTag("private_message_time_${message.stableId}")
-                    .clip(RoundedCornerShape(AppDimens.SmallCornerRadius))
-                    .clickable { showFullTime = !showFullTime }
-                    .padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space2),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (showFullTime) {
+                        formatFullDateTime(message.createdTime)
+                    } else {
+                        formatRelativeTime(message.createdTime, nowEpochSeconds)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = skin.onSurfaceVariantSummary,
+                    modifier = Modifier
+                        .testTag("private_message_time_${message.stableId}")
+                        .clip(RoundedCornerShape(AppDimens.SmallCornerRadius))
+                        .clickable { showFullTime = !showFullTime }
+                        .padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space2),
+                )
+                if (onDelete != null || onWithdraw != null) {
+                    var expanded by remember(message.id) { mutableStateOf(false) }
+                    Box {
+                        AppIconButton(
+                            onClick = { expanded = true },
+                            enabled = actionsEnabled,
+                            modifier = Modifier.testTag("private_message_actions_${message.id}"),
+                        ) {
+                            AppIcon(Icons.Outlined.MoreVert, NotificationsStrings.privateActions)
+                        }
+                        AppDropdownMenu(expanded, { expanded = false }) {
+                            onWithdraw?.let { action ->
+                                AppDropdownMenuItem(
+                                    text = { Text(NotificationsStrings.privateWithdraw) },
+                                    enabled = actionsEnabled,
+                                    onClick = { expanded = false; action() },
+                                )
+                            }
+                            onDelete?.let { action ->
+                                AppDropdownMenuItem(
+                                    text = { Text(NotificationsStrings.privateDelete) },
+                                    enabled = actionsEnabled,
+                                    onClick = { expanded = false; action() },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (!incoming) PrivateMessageAvatar(avatarUrl)
     }

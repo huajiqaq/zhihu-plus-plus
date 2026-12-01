@@ -29,11 +29,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +54,10 @@ import com.github.zly2006.zhihu.data.MobileNotificationTimelineItem
 import com.github.zly2006.zhihu.i18n.NotificationsStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.ui.components.AppBadge
+import com.github.zly2006.zhihu.ui.components.AppDropdownMenu
+import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.ui.components.contentClickable
 import kotlin.time.Instant
@@ -61,6 +69,8 @@ import kotlinx.datetime.toLocalDateTime
 internal fun NotificationConversationRow(
     notification: MobileNotificationTimelineItem,
     showUnreadBadge: Boolean,
+    onDelete: (() -> Unit)? = null,
+    actionsEnabled: Boolean = true,
 ) {
     val unread = showUnreadBadge && notification.isUnread
     val destination = notification.navDestination()
@@ -147,6 +157,25 @@ internal fun NotificationConversationRow(
             if (unread) {
                 Spacer(Modifier.width(8.dp))
                 AppBadge(if (notification.unreadCount > 0) formatUnreadCount(notification.unreadCount) else null)
+            }
+            if (onDelete != null) {
+                var expanded by remember(notification.stableId) { mutableStateOf(false) }
+                Box {
+                    AppIconButton(
+                        onClick = { expanded = true },
+                        enabled = actionsEnabled,
+                        modifier = Modifier.testTag("notification_message_actions_${notification.stableId}"),
+                    ) {
+                        AppIcon(Icons.Outlined.MoreVert, NotificationsStrings.privateConversationActions)
+                    }
+                    AppDropdownMenu(expanded, { expanded = false }) {
+                        AppDropdownMenuItem(
+                            text = { Text(NotificationsStrings.privateDeleteConversation) },
+                            enabled = actionsEnabled,
+                            onClick = { expanded = false; onDelete() },
+                        )
+                    }
+                }
             }
         }
     }

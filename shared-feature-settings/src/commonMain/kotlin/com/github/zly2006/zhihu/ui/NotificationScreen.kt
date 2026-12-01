@@ -41,12 +41,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
+import com.github.zly2006.zhihu.data.MobileNotificationTimelineItem
 import com.github.zly2006.zhihu.i18n.NotificationsStrings
 import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.navigation.Notification
 import com.github.zly2006.zhihu.notification.rememberNotificationSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
+import com.github.zly2006.zhihu.ui.components.AppDialog
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
@@ -74,6 +76,7 @@ fun NotificationScreen() {
     val accountStore = rememberZhihuAccountStore()
     val accountClient = accountStore.client
     var markingAllRead by remember(accountClient) { mutableStateOf(false) }
+    var deletingConversation by remember(accountClient) { mutableStateOf<MobileNotificationTimelineItem?>(null) }
     val viewModel = viewModel { NotificationViewModel() }
     val environment = rememberNotificationEnvironment(settingsStore)
     val coroutineScope = rememberCoroutineScope()
@@ -165,9 +168,38 @@ fun NotificationScreen() {
                 },
             ) { notification ->
                 SettingsContent {
-                    NotificationConversationRow(notification, showUnreadBadge = settingsStore.getUnreadBadgeEnabled())
+                    NotificationConversationRow(
+                        notification,
+                        showUnreadBadge = settingsStore.getUnreadBadgeEnabled(),
+                        onDelete = if (notification.canDeleteConversation) ({ deletingConversation = notification }) else null,
+                        actionsEnabled = viewModel.deletingConversationId == null,
+                    )
                 }
             }
         }
+    }
+    deletingConversation?.let { target ->
+        AppDialog(
+            title = NotificationsStrings.privateDeleteConversationTitle,
+            summary = NotificationsStrings.privateDeleteConversationSummary,
+            confirmText = NotificationsStrings.privateDeleteConversation,
+            dismissText = NotificationsStrings.cancel,
+            destructive = true,
+            confirmEnabled = viewModel.deletingConversationId == null,
+            onDismissRequest = { if (viewModel.deletingConversationId == null) deletingConversation = null },
+            onConfirm = {
+                if (viewModel.deletingConversationId == null && accountStore.client === accountClient) {
+                    coroutineScope.launch {
+                        val succeeded = viewModel.deleteConversation(target, environment)
+                        if (accountStore.client !== accountClient) return@launch
+                        if (succeeded) {
+                            deletingConversation = null
+                        } else {
+                            userMessages.showMessage(viewModel.mutationError ?: NotificationsStrings.privateDeleteConversationFailed)
+                        }
+                    }
+                }
+            },
+        )
     }
 }

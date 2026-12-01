@@ -107,6 +107,9 @@ data class MobileNotificationTimelineItem(
 
     val isUnread: Boolean get() = !isRead || unreadCount > 0
 
+    /** 首页删除使用通知对象 ID，不是对话双方 ID 或列表展示用的 uniqueId。 */
+    val canDeleteConversation: Boolean get() = id.isNotBlank() && listDestination is Notification.Message
+
     fun asRead(): MobileNotificationTimelineItem = if (isUnread) copy(isRead = true, unreadCount = 0) else this
 
     val bodyDestination: NavDestination? get() = content?.takeUnless { it.isDeleted }?.targetLink.destination()
@@ -289,10 +292,36 @@ data class ZhihuPrivateMessage(
     val sender: MobileNotificationAuthor? = null,
     val receiver: MobileNotificationAuthor? = null,
     val plugin: ZhihuPrivateMessagePlugin? = null,
+    val isCanceled: Boolean = false,
 ) {
     val stableId: String
         get() = id.ifBlank { "$createdTime-${sender?.id}-${receiver?.id}" }
+
+    /** 只操作官方支持的服务端消息，不用展示用的 stableId 补齐写入目标。 */
+    val canDelete: Boolean
+        get() = id.isNotBlank() && type == "message" && !isCanceled && when (contentType) {
+            0, 1, 2, 4, 5, 6, 7 -> true
+            else -> false
+        }
+
+    fun canWithdraw(selfId: String, nowEpochSeconds: Long): Boolean {
+        if (!canDelete || selfId.isBlank() || sender?.id != selfId || createdTime <= 0 || nowEpochSeconds !in 1..Long.MAX_VALUE / 1_000) return false
+        // 官方消息时间兼容秒和毫秒；先归一再比较，避免对毫秒值再次相乘。
+        val createdMillis = if (createdTime <= 9_999_999_999L) createdTime * 1_000 else createdTime
+        return nowEpochSeconds * 1_000 - createdMillis in 0..120_000L
+    }
 }
+
+@Serializable
+data class ZhihuPrivateMessageDeleteResponse(
+    val isDeleted: Boolean = false,
+)
+
+@Serializable
+data class ZhihuPrivateMessageWithdrawResponse(
+    val success: Boolean? = null,
+    val content: String? = null,
+)
 
 @Serializable
 data class ZhihuPrivateMessagePlugin(

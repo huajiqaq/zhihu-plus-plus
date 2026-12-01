@@ -33,8 +33,11 @@ import com.github.zly2006.zhihu.data.MobileNotificationTimelineItem
 import com.github.zly2006.zhihu.data.ZhihuJson
 import com.github.zly2006.zhihu.data.ZhihuPaging
 import com.github.zly2006.zhihu.data.ZhihuPrivateMessage
+import com.github.zly2006.zhihu.data.ZhihuPrivateMessageDeleteResponse
 import com.github.zly2006.zhihu.data.ZhihuPrivateMessagePage
+import com.github.zly2006.zhihu.data.ZhihuPrivateMessageWithdrawResponse
 import com.github.zly2006.zhihu.i18n.DomainStrings
+import com.github.zly2006.zhihu.i18n.NotificationsStrings
 import com.github.zly2006.zhihu.navigation.CommentHolder
 import com.github.zly2006.zhihu.navigation.Notification
 import com.github.zly2006.zhihu.navigation.WriteAnswerChooser
@@ -56,20 +59,24 @@ import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.Parameters
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.formUrlEncode
 import io.ktor.http.isSuccess
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
+import kotlin.time.Clock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 
@@ -210,6 +217,15 @@ class NotificationViewModel :
     var invitation: MobileNotificationColumnHead? by mutableStateOf(null)
         private set
 
+    var deletingConversationId: String? by mutableStateOf(null)
+        private set
+
+    var mutationError: String? by mutableStateOf(null)
+        private set
+
+    private var conversationMutationGeneration = 0
+    private val deletedConversationGenerations = mutableMapOf<String, Int>()
+
     /** 只用于四个分类的批量已读，不包含会话、邀请或首页总角标。 */
     val unreadCount: Int get() = categoryUnreadCounts.values.sum()
 
@@ -222,11 +238,48 @@ class NotificationViewModel :
     override fun onAccountChanged() {
         categoryUnreadCounts.keys.forEach { categoryUnreadCounts[it] = 0 }
         invitation = null
+        deletingConversationId = null
+        mutationError = null
+        conversationMutationGeneration = 0
+        deletedConversationGenerations.clear()
+    }
+
+    suspend fun deleteConversation(notification: MobileNotificationTimelineItem, environment: MobileHomeFeedEnvironment): Boolean {
+        val client = useAccount(environment)
+        if (deletingConversationId != null || !notification.canDeleteConversation || !isCurrentAccount(environment, client) || allData.none { it === notification }) return false
+        deletingConversationId = notification.id
+        mutationError = null
+        return try {
+            val url = "https://api.zhihu.com/notifications/v3/object/${notification.id.encodeURLPathPart()}"
+            val cookies = environment.authenticatedCookies()
+            val body = requestForAccount(environment, client, url, HttpMethod.Delete) {
+                signZhihuMobileRequest(url, cookies)
+                headers["X-Zse-93"] = "101_1_1.0"
+            }.raiseForStatus().also { check(it.status.isSuccess()) }.bodyAsText()
+            if (body.isNotBlank()) {
+                val result = ZhihuJson.json.parseToJsonElement(body) as? JsonObject ?: error("Invalid delete response")
+                check(result["error"] == null || result["error"] == JsonNull)
+            }
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentAccount(environment, client)) return false
+            conversationMutationGeneration++
+            deletedConversationGenerations[notification.stableId] = conversationMutationGeneration
+            allData.removeAll { it.stableId == notification.stableId }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isCurrentAccount(environment, client)) mutationError = NotificationsStrings.privateDeleteConversationFailed
+            false
+        } finally {
+            if (isCurrentAccount(environment, client)) deletingConversationId = null
+        }
     }
 
     override suspend fun fetchFeeds(environment: PaginationEnvironment) {
         val client = useAccount(environment)
         val generation = pagingGeneration
+        val mutationGeneration = conversationMutationGeneration
         try {
             val url = lastPaging?.next ?: initialUrl
             val json = requestForAccount(environment, client, url.replace("http://", "https://")).raiseForStatus().body<JsonObject>()
@@ -252,7 +305,11 @@ class NotificationViewModel :
             }
 
             val ids = if (isRefreshPending) mutableSetOf() else allData.mapTo(mutableSetOf()) { it.stableId }
-            val pageData = page.data.filter { it.type != "empty" && ids.add(it.stableId) }
+            val existing = allData.associateBy { it.stableId }
+            // 只屏蔽删除前发出的旧页；新的请求仍可带回同一个人的新会话。
+            val pageData = page.data.filter {
+                it.type != "empty" && (deletedConversationGenerations[it.stableId] ?: 0) <= mutationGeneration && ids.add(it.stableId)
+            }.map { item -> existing[item.stableId]?.takeIf { it == item } ?: item }
             commitPage(
                 environment,
                 if (isRefreshPending) pageData + allData.filterNot { it.stableId in ids } else pageData,
@@ -466,6 +523,16 @@ class PrivateMessageViewModel(
     var isSending by mutableStateOf(false)
         private set
 
+    var isMutating by mutableStateOf(false)
+        private set
+
+    var mutationError: String? by mutableStateOf(null)
+        private set
+
+    // 已确认的单条写入覆盖同一账号 VM 的所有读取路径，迟到的旧页不能恢复旧正文。
+    private val deletedMessageIds = mutableSetOf<String>()
+    private val withdrawnMessages = mutableMapOf<String, String>()
+
     private var isRefreshingLatest = false
     private var refreshGeneration = 0
     private var refreshingFirstPage = false
@@ -477,6 +544,10 @@ class PrivateMessageViewModel(
     override fun onAccountChanged() {
         peer = null
         isSending = false
+        isMutating = false
+        mutationError = null
+        deletedMessageIds.clear()
+        withdrawnMessages.clear()
         isRefreshingLatest = false
         refreshGeneration++
         refreshingFirstPage = false
@@ -492,6 +563,82 @@ class PrivateMessageViewModel(
         refreshingFirstPage = true
         super.refresh(environment)
     }
+
+    private fun applyMessageMutation(message: ZhihuPrivateMessage): ZhihuPrivateMessage? {
+        if (message.id in deletedMessageIds) return null
+        val withdrawnContent = withdrawnMessages[message.id] ?: return message
+        return message.copy(isCanceled = true, content = withdrawnContent, plugin = null)
+    }
+
+    private suspend fun performMessageMutation(
+        message: ZhihuPrivateMessage,
+        environment: MobileHomeFeedEnvironment,
+        failureMessage: String,
+        action: suspend (HttpClient) -> Unit,
+    ): Boolean {
+        val client = useAccount(environment)
+        // 确认框属于它打开时的行；切号后同 ID 的新行不能接收旧确认。
+        if (isMutating || !message.canDelete || !isCurrentAccount(environment, client) || allData.none { it === message }) return false
+        isMutating = true
+        mutationError = null
+        return try {
+            action(client)
+            currentCoroutineContext().ensureActive()
+            isCurrentAccount(environment, client)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isCurrentAccount(environment, client)) {
+                mutationError = if (e is DisplayFailure) e.displayMessage() else failureMessage
+            }
+            false
+        } finally {
+            if (isCurrentAccount(environment, client)) isMutating = false
+        }
+    }
+
+    suspend fun deleteMessage(message: ZhihuPrivateMessage, environment: MobileHomeFeedEnvironment): Boolean =
+        performMessageMutation(message, environment, NotificationsStrings.privateDeleteFailed) { client ->
+            val url = "$MOBILE_PRIVATE_MESSAGE_URL/${message.id.encodeURLPathPart()}"
+            val cookies = environment.authenticatedCookies()
+            val response = requestForAccount(environment, client, url, HttpMethod.Delete) {
+                signZhihuMobileRequest(url, cookies)
+                headers["X-Zse-93"] = "101_1_1.0"
+            }.raiseForStatus().also { check(it.status.isSuccess()) }.body<JsonObject>()
+            val result = ZhihuJson.decodeJson<ZhihuPrivateMessageDeleteResponse>(response)
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentAccount(environment, client)) return@performMessageMutation
+            check(result.isDeleted && (response["error"] == null || response["error"] == JsonNull))
+            deletedMessageIds += message.id
+            withdrawnMessages.remove(message.id)
+            allData.removeAll { it.id == message.id }
+        }
+
+    suspend fun withdrawMessage(message: ZhihuPrivateMessage, environment: MobileHomeFeedEnvironment): Boolean =
+        performMessageMutation(message, environment, NotificationsStrings.privateWithdrawFailed) { client ->
+            val selfId = environment.accountClient?.load()?.profile?.id.orEmpty()
+            if (!message.canWithdraw(selfId, Clock.System.now().epochSeconds)) {
+                throw DisplayFailure { NotificationsStrings.privateWithdrawUnavailable }
+            }
+            val url = "$MOBILE_PRIVATE_MESSAGE_URL/actions/cancel"
+            val form = Parameters.build { append("message_id", message.id) }.formUrlEncode()
+            val cookies = environment.authenticatedCookies()
+            val response = requestForAccount(environment, client, url, HttpMethod.Post) {
+                contentType(ContentType.Application.FormUrlEncoded)
+                signZhihuMobileRequest(url, cookies, body = form)
+                headers["X-Zse-93"] = "101_1_1.0"
+                setBody(form)
+            }.raiseForStatus().also { check(it.status.isSuccess()) }.body<JsonObject>()
+            val result = ZhihuJson.decodeJson<ZhihuPrivateMessageWithdrawResponse>(response)
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentAccount(environment, client)) return@performMessageMutation
+            check(result.success == true && (response["error"] == null || response["error"] == JsonNull))
+            withdrawnMessages[message.id] = result.content ?: NotificationsStrings.privateWithdrawn
+            allData.indices.forEach { index ->
+                val current = allData[index]
+                if (current.id == message.id) allData[index] = checkNotNull(applyMessageMutation(current))
+            }
+        }
 
     suspend fun sendMessage(
         content: String,
@@ -529,8 +676,9 @@ class PrivateMessageViewModel(
             val message = response.confirmedSend(ZhihuPrivateMessage.serializer())
             currentCoroutineContext().ensureActive()
             if (!isCurrentAccount(environment, client)) return false
-            if (allData.none { it.stableId == message.stableId }) {
-                allData.add(0, message)
+            val visibleMessage = applyMessageMutation(message)
+            if (visibleMessage != null && allData.none { it.stableId == message.stableId }) {
+                allData.add(0, visibleMessage)
                 pendingSentIds.add(message.stableId)
             }
             true
@@ -552,7 +700,7 @@ class PrivateMessageViewModel(
         isRefreshingLatest = true
         val generation = refreshGeneration
         try {
-            val knownIds = allData.mapTo(mutableSetOf()) { it.stableId } - pendingSentIds
+            val knownIds = (allData.mapTo(mutableSetOf()) { it.stableId } + deletedMessageIds) - pendingSentIds
             val incoming = mutableListOf<ZhihuPrivateMessage>()
             val visitedUrls = mutableSetOf<String>()
             var pageUrl = initialUrl
@@ -578,6 +726,7 @@ class PrivateMessageViewModel(
 
             var olderMessageId: String? = null
             incoming
+                .mapNotNull(::applyMessageMutation)
                 .distinctBy(ZhihuPrivateMessage::stableId)
                 .asReversed()
                 .forEach { message ->
@@ -586,12 +735,12 @@ class PrivateMessageViewModel(
                     if (existingIndex >= 0 && (anchorIndex == null || existingIndex == anchorIndex - 1)) {
                         if (allData[existingIndex] != message) allData[existingIndex] = message
                     } else {
-                        if (existingIndex >= 0) allData.removeAt(existingIndex)
+                        val existing = if (existingIndex >= 0) allData.removeAt(existingIndex) else null
                         // 同秒消息也按服务端顺序插到更旧的消息前，保留未出现在本轮响应中的发送消息。
                         val insertionIndex = olderMessageId?.let { id -> allData.indexOfFirst { it.stableId == id } }
                             ?: allData.indexOfFirst { it.createdTime < message.createdTime }.takeIf { it >= 0 }
                             ?: allData.size
-                        allData.add(insertionIndex, message)
+                        allData.add(insertionIndex, existing?.takeIf { it == message } ?: message)
                     }
                     olderMessageId = message.stableId
                 }
@@ -614,7 +763,7 @@ class PrivateMessageViewModel(
         val client = useAccount(environment)
         val generation = pagingGeneration
         val synchronizedIds = if (refreshingFirstPage) {
-            allData.mapTo(mutableSetOf()) { it.stableId } - pendingSentIds
+            (allData.mapTo(mutableSetOf()) { it.stableId } + deletedMessageIds) - pendingSentIds
         } else {
             emptySet()
         }
@@ -657,7 +806,10 @@ class PrivateMessageViewModel(
                         refreshData.addAll(refreshPage.data)
                         refreshRawData.addAll(nextJson["data"]?.jsonArray ?: JsonArray(emptyList()))
                     }
-                    val pageData = refreshData.distinctBy { it.stableId }
+                    val existing = allData.associateBy { it.stableId }
+                    val pageData = refreshData.mapNotNull(::applyMessageMutation).distinctBy { it.stableId }.map { message ->
+                        existing[message.stableId]?.takeIf { it == message } ?: message
+                    }
                     val refreshedIds = pageData.mapTo(mutableSetOf()) { it.stableId }
                     val retainedTail = allData.filter { it.stableId !in refreshedIds }
                     val pendingMessages = retainedTail.filter { it.stableId in pendingSentIds }
@@ -674,7 +826,7 @@ class PrivateMessageViewModel(
                     pendingSentIds.removeAll(refreshData.map { it.stableId }.toSet())
                 } else {
                     val existingIds = allData.mapTo(mutableSetOf()) { it.stableId }
-                    commitPage(environment, page.data.filter { existingIds.add(it.stableId) }, rawData, page.paging)
+                    commitPage(environment, page.data.mapNotNull(::applyMessageMutation).filter { existingIds.add(it.stableId) }, rawData, page.paging)
                     pendingSentIds.removeAll(page.data.map { it.stableId }.toSet())
                 }
 
