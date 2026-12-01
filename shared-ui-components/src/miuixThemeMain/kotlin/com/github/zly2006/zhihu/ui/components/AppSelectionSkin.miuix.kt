@@ -39,13 +39,18 @@ import top.yukonga.miuix.kmp.basic.TabRowWithContour as MiuixTabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 @Composable
+internal actual fun MiuixAppBadge(label: String?, modifier: Modifier) {
+    MiuixBadge(modifier = modifier, content = label?.let { text -> { MiuixText(text) } })
+}
+
+@Composable
 internal actual fun MiuixAppBadgedBox(
     label: String?,
     modifier: Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     MiuixBadgedBox(
-        badge = { if (label != null) MiuixBadge { MiuixText(label) } },
+        badge = { if (label != null) MiuixAppBadge(label, Modifier) },
         modifier = modifier,
         content = content,
     )
@@ -61,7 +66,7 @@ internal actual fun MiuixAppTabRow(
     secondary: Boolean,
     enabled: Boolean,
 ) {
-    /** 0.9.4 无 enabled 或逐项 modifier；禁用时隐藏可点击子项，tag 留在容器。 */
+    /** 原生 tab 无逐项 modifier；禁用时隐藏可点击子项，tag 留在容器。 */
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val layouts = titles.map { title ->

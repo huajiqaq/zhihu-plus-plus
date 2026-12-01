@@ -18,8 +18,10 @@
 package com.github.zly2006.zhihu.viewmodel.comment
 
 import com.github.zly2006.zhihu.data.DataHolder
+import com.github.zly2006.zhihu.data.HttpFailureKind
 import com.github.zly2006.zhihu.data.ZhihuJson
 import com.github.zly2006.zhihu.data.installZhihuCommonClientConfig
+import com.github.zly2006.zhihu.i18n.DomainStrings
 import com.github.zly2006.zhihu.navigation.SegmentCommentHolder
 import com.github.zly2006.zhihu.viewmodel.ZhihuApiEnvironment
 import io.ktor.client.HttpClient
@@ -31,7 +33,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +47,45 @@ import kotlinx.serialization.encodeToString
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SegmentCommentMutationTest {
+    @Test
+    fun commentSendShowsBindingRejectionWithoutAcceptingOrResending() = assertRejectedComment(
+        "NotActiveException", "应国家法规对于账号实名的要求，进行下一步操作前，需要先完成手机绑定。",
+    )
+
+    @Test
+    fun commentSendShowsNumericLimitWithoutRequestingVerification() = assertRejectedComment(
+        "FixtureLimitException", "合成计数限制：已使用 [12345/67890] 次，请稍后再试。",
+    )
+
+    private fun assertRejectedComment(name: String, reason: String) = withFixture {
+        responseBody = """{"error":{"name":"$name","message":"$reason"}}"""
+        responseStatus = HttpStatusCode.Forbidden
+        val target = segment("segment-a")
+        val model = RootCommentViewModel(target)
+        val environment = object : ZhihuApiEnvironment {
+            override fun httpClient() = client
+
+            override fun authenticatedCookies() = mapOf("d_c0" to "test-dc0")
+
+            override suspend fun handleFetchFailure(tag: String?, error: Exception) = Unit
+        }
+        val shown = CompletableDeferred<String?>()
+        var clearedDraft = false
+        model.submitComment(
+            content = target,
+            commentText = "测试草稿",
+            environment = environment,
+            images = listOf(CommentImageAttachment("https://example.invalid/image", 1, 1)),
+            onFinished = { shown.complete(model.errorMessage) },
+            onSuccess = { clearedDraft = true },
+        )
+        assertEquals(DomainStrings.httpFailed(403, reason), shown.await())
+        assertEquals(HttpFailureKind.FORBIDDEN, observedFailure.await())
+        assertFalse(clearedDraft)
+        assertTrue(model.allData.isEmpty())
+        assertEquals(listOf(HttpMethod.Post), requests)
+    }
+
     @Test
     fun completedSubmissionUsesTheCapturedClientAfterAccountSwitch() = withFixture {
         val alternate = HttpClient(MockEngine { error("账户切换后不应由新客户端发送旧请求") })
@@ -107,6 +150,9 @@ class SegmentCommentMutationTest {
 
     private class Fixture {
         val requests = mutableListOf<HttpMethod>()
+        var responseBody: String? = null
+        var responseStatus = HttpStatusCode.OK
+        val observedFailure = CompletableDeferred<HttpFailureKind>()
         val responseComment = DataHolder.Comment(
             id = "comment-1",
             type = "comment",
@@ -136,8 +182,10 @@ class SegmentCommentMutationTest {
         val client = HttpClient(
             MockEngine { request ->
                 requests += request.method
-                respond(ZhihuJson.json.encodeToString(responseComment), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                respond(responseBody ?: ZhihuJson.json.encodeToString(responseComment), responseStatus, headersOf(HttpHeaders.ContentType, "application/json"))
             },
-        ) { installZhihuCommonClientConfig(mutableMapOf("d_c0" to "test-dc0"), "segment-count-test") }
+        ) {
+            installZhihuCommonClientConfig(mutableMapOf("d_c0" to "test-dc0"), "segment-count-test", onFailure = { observedFailure.complete(it.kind) })
+        }
     }
 }

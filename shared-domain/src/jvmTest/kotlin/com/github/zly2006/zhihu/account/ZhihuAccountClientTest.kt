@@ -17,6 +17,7 @@
 
 package com.github.zly2006.zhihu.account
 
+import com.github.zly2006.zhihu.util.DisplayFailure
 import com.github.zly2006.zhihu.util.HttpStatusException
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.mock.MockEngine
@@ -50,8 +51,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.files.Path
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path as JavaPath
 
 class ZhihuAccountClientTest {
@@ -70,66 +69,55 @@ class ZhihuAccountClientTest {
     }
 
     @Test
-    fun browserAccountRequiresVerifiedProfileAndRetiresTheSignedOutClient() = runTest {
-        var signedIn = true
+    fun ephemeralAccountUsesSharedLoginSigningAndLocalSignOut() = runTest {
+        var accepted = false
+        var requests = 0
         val mock = MockEngine { request ->
-            assertEquals("/api/v4/me", request.url.encodedPath)
-            if (!signedIn) throw BrowserBridgeException(BrowserSessionStatus.Guest)
-            respond("""{"id":"browser-person","name":"浏览器用户"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            requests++
+            when (request.url.encodedPath) {
+                "/api/v4/me" -> {
+                    val cookies = request.headers[HttpHeaders.Cookie].orEmpty().split("; ").toSet()
+                    assertTrue("z_c0=synthetic-cookie" in cookies)
+                    assertTrue("d_c0=synthetic-device" in cookies)
+                    if (accepted) {
+                        respond("""{"id":"fixture-person","name":"Fixture"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    } else {
+                        respond("{}", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                }
+                "/api/v4/test" -> {
+                    assertTrue(request.headers[HttpHeaders.Cookie].orEmpty().contains("z_c0=synthetic-updated"))
+                    assertNotNull(request.headers["x-zse-96"])
+                    respond("{}", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+                else -> error("Unexpected request")
+            }
         }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {})
+        val store = ZhihuAccountStore(null, mock)
         try {
+            assertTrue(store.isBrowserPlatform)
+            assertNull(store.http403Log.file)
             val guest = store.client
-            assertFailsWith<BrowserBridgeException> { store.login(guest, mutableMapOf("z_c0" to "synthetic-rejected")) }
-            assertFailsWith<BrowserBridgeException> { store.save(ZhihuAccountSession(login = true, username = "unverified")) }
+            val cookies = mutableMapOf("z_c0" to "synthetic-cookie", "d_c0" to "synthetic-device")
+            assertFalse(store.login(guest, cookies))
             assertSame(guest, store.client)
             assertFalse(store.session.login)
-            assertEquals(BrowserSessionStatus.Authenticated, store.refreshBrowserSession())
+            accepted = true
+            assertTrue(store.login(guest, cookies))
             assertFalse(guest.isCurrent)
-            assertEquals("browser-person", store.session.profile?.id)
+            assertFalse(store.login(guest, cookies), "A stale login owner cannot replace the current account")
             val owner = store.client
-            signedIn = false
-            assertEquals(BrowserSessionStatus.Expired, store.refreshBrowserSession())
-            assertFalse(owner.isCurrent)
-            assertFalse(store.session.login)
-            assertNull(store.session.profile)
-        } finally {
-            store.close()
-        }
-    }
-
-    @Test
-    fun browserSignOutRevokesOnlyTheCurrentTabBeforeRetiringItsClient() = runTest {
-        var requests = 0
-        var rejectRevocation = true
-        var revocations = 0
-        val mock = MockEngine {
-            requests++
-            respond("""{"id":"fixture-person","name":"Fixture"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-        }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {
-            override suspend fun revokeSession(owner: ZhihuAccountClient) {
-                check(owner.isCurrent)
-                revocations++
-                check(!rejectRevocation) { "synthetic revocation failure" }
-            }
-        })
-        try {
-            assertEquals(BrowserSessionStatus.Authenticated, store.refreshBrowserSession())
-            val owner = store.client
-            val session = store.session
-            assertFailsWith<IllegalStateException> { store.signOut(owner) }
-            assertSame(owner, store.client)
-            assertEquals(session, store.session)
-            rejectRevocation = false
+            owner.save(owner.load().copy(cookies = (cookies + ("z_c0" to "synthetic-updated")).toMutableMap()))
+            owner.get("https://www.zhihu.com/api/v4/test")
+            assertEquals("synthetic-updated", store.session.cookies["z_c0"])
+            assertEquals("fixture-person", store.session.profile?.id)
+            assertFalse(Files.exists(file))
             assertTrue(store.signOut(owner))
             assertFalse(owner.isCurrent)
             assertFalse(store.session.login)
-            assertNull(store.session.profile)
-            assertEquals(BrowserSessionStatus.Guest, store.browserSessionStatus.value)
+            assertTrue(store.accounts.isEmpty())
             assertFalse(store.signOut(owner))
-            assertEquals(2, revocations)
-            assertEquals(1, requests, "Sign-out must not call a website logout or cookie endpoint")
+            assertEquals(3, requests, "Sign-out must not call a website logout or cookie endpoint")
         } finally {
             store.close()
         }
@@ -141,14 +129,12 @@ class ZhihuAccountClientTest {
         val mock = MockEngine {
             respond("""{"id":"$id","name":"Fixture"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
         }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {
-            override suspend fun revokeSession(owner: ZhihuAccountClient) = Unit
-        })
+        val store = ZhihuAccountStore(null, mock)
         try {
             val guest = store.client
-            store.refreshBrowserSession()
+            assertTrue(store.login(guest, mutableMapOf("z_c0" to "synthetic-cookie")))
             val owner = store.client
-            assertNull(store.loginSuccessReceipt.value, "Automatic profile refresh is not an explicit login")
+            assertNull(store.loginSuccessReceipt.value, "Only the UI reports explicit login feedback")
             assertFalse(store.reportLoginSuccess(guest, "Fixture"))
             assertTrue(store.reportLoginSuccess(owner, "Fixture"))
             val receipt = assertNotNull(store.loginSuccessReceipt.value)
@@ -158,7 +144,7 @@ class ZhihuAccountClientTest {
             assertFalse(store.consumeLoginSuccess(receipt))
             store.reportLoginSuccess(owner, "Fixture")
             id = "fixture-B"
-            store.refreshBrowserSession()
+            assertTrue(store.login(owner, mutableMapOf("z_c0" to "synthetic-other-cookie")))
             assertNull(store.loginSuccessReceipt.value)
             assertFalse(store.reportLoginSuccess(owner, "Fixture"))
             val current = store.client
@@ -171,159 +157,35 @@ class ZhihuAccountClientTest {
     }
 
     @Test
-    fun browserIdentitySwitchRequiresTheRequestedVerifiedProfile() = runTest {
-        var profileId = "fixture-A"
-        var wrongAccount = true
+    fun ephemeralIdentitySwitchRequiresTheRequestedVerifiedProfile() = runTest {
+        var profileId = "fixture-C"
         val mock = MockEngine { request ->
-            assertEquals("/api/v4/me", request.url.encodedPath)
+            assertEquals("/people/self", request.url.encodedPath)
             respond("""{"id":"$profileId","name":"Fixture"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
         }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {
-            override suspend fun identityAccounts(owner: ZhihuAccountClient) = listOf(ZhihuIdentityAccount("fixture-B", name = "Other"))
-            override suspend fun changeIdentity(owner: ZhihuAccountClient, targetUserId: String?): Boolean {
-                check(owner.isCurrent)
-                profileId = if (wrongAccount) "fixture-C" else checkNotNull(targetUserId)
-                return true
-            }
-        })
+        val store = ZhihuAccountStore(null, mock)
         try {
-            assertEquals(BrowserSessionStatus.Authenticated, store.refreshBrowserSession())
+            store.save(
+                ZhihuAccountSession(
+                    login = true,
+                    username = "Fixture",
+                    profile = ZhihuAccountProfileSnapshot("fixture-A", "Fixture"),
+                    cookies = mutableMapOf("z_c0" to "synthetic-current"),
+                ),
+            )
             val owner = store.client
-            assertEquals("fixture-B", store.browserIdentityAccounts(owner).single().id)
-            assertFailsWith<Exception> { store.changeBrowserIdentity(owner, "fixture-B") }
+            val session = store.session
+            val token = """{"access_token":"synthetic-access","token_type":"bearer","cookie":{"z_c0":"synthetic-next"}}"""
+            assertFailsWith<Exception> { store.completeIdentityChange(owner, session, token, "fixture-B") }
             assertSame(owner, store.client)
             assertEquals("fixture-A", store.session.profile?.id, "A mismatched candidate must not replace the visible account")
-            wrongAccount = false
-            val result = store.changeBrowserIdentity(owner, "fixture-B")
+            profileId = "fixture-B"
+            val result = store.completeIdentityChange(owner, session, token, "fixture-B")
             assertFalse(owner.isCurrent)
             assertEquals("fixture-B", result.account.id)
             assertEquals("fixture-B", store.session.profile?.id)
-            assertTrue(store.session.cookies.isEmpty(), "Browser identity results contain no credentials")
-        } finally {
-            store.close()
-        }
-    }
-
-    @Test
-    fun browserSenderDeniedByEngineDoesNotRequireIdentityRecovery() = runTest {
-        var sendAttempts = 0
-        var restores = 0
-        var requests = 0
-        val mock = MockEngine { request ->
-            requests++
-            assertEquals("/api/v4/me", request.url.encodedPath)
-            respond("""{"id":"viewer","name":"Viewer"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-        }
-        // 仅验证 store 对引擎拒绝的契约，不执行 Wasm 对 authorized=false 的实际解码。
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {
-            override suspend fun sendCommentAs(owner: ZhihuAccountClient, sender: CommentSender, url: String, body: JsonObject): BrowserCommentSendResult {
-                sendAttempts++
-                throw BrowserBridgeException(BrowserSessionStatus.Denied)
-            }
-            override suspend fun restoreCommentIdentity(owner: ZhihuAccountClient): Boolean {
-                restores++
-                return true
-            }
-        })
-        try {
-            assertEquals(BrowserSessionStatus.Authenticated, store.refreshBrowserSession())
-            val owner = store.client
-            val session = store.session
-            val sender = CommentSender("viewer", ZhihuAccountProfileSnapshot("alias", "Alias"))
-            val body = Json.parseToJsonElement("""{"content":"<p>Fixture draft</p>"}""") as JsonObject
-            val denied = assertFailsWith<BrowserBridgeException> {
-                store.sendBrowserCommentAs(owner, sender, "https://www.zhihu.com/api/v4/comment_v5/answers/1/comment", body)
-            }
-            assertEquals(BrowserSessionStatus.Denied, denied.status)
-            assertFalse(owner.browserCommentRestoreRequired.value)
-            assertSame(owner, store.client)
-            assertTrue(owner.isCurrent)
-            assertEquals(session, store.session)
-            assertTrue(store.restoreBrowserCommentIdentity(owner), "A refused send needs no identity recovery")
-            assertEquals(0, restores, "Do not start a recovery transaction after user refusal")
-            assertEquals(1, sendAttempts)
-            assertEquals(1, requests, "Only the synthetic initial profile lookup was requested")
-        } finally {
-            store.close()
-        }
-    }
-
-    @Test
-    fun browserSenderRecoveryRetainsTheViewerAndNeverResends() = runTest {
-        var sends = 0
-        var restores = 0
-        val mock = MockEngine {
-            respond("""{"id":"viewer","name":"Viewer"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-        }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {
-            override suspend fun sendCommentAs(owner: ZhihuAccountClient, sender: CommentSender, url: String, body: JsonObject): BrowserCommentSendResult {
-                sends++
-                return BrowserCommentSendResult(Json.parseToJsonElement("""{"id":"fixture-comment"}""") as JsonObject, restored = false)
-            }
-            override suspend fun restoreCommentIdentity(owner: ZhihuAccountClient): Boolean = ++restores > 1
-        })
-        try {
-            store.refreshBrowserSession()
-            val owner = store.client
-            val sender = CommentSender("viewer", ZhihuAccountProfileSnapshot("alias", "Alias"))
-            val body = JsonObject(emptyMap())
-            val result = store.sendBrowserCommentAs(owner, sender, "https://www.zhihu.com/api/v4/comment_v5/answers/1/comment", body)
-            assertFalse(result.restored)
-            assertTrue(owner.browserCommentRestoreRequired.value)
-            assertSame(owner, store.client)
-            assertEquals("viewer", store.session.profile?.id)
-            assertFailsWith<Exception> { store.sendBrowserCommentAs(owner, sender, "https://www.zhihu.com/api/v4/comment_v5/answers/1/comment", body) }
-            assertFalse(store.restoreBrowserCommentIdentity(owner))
-            assertTrue(owner.browserCommentRestoreRequired.value)
-            assertTrue(store.restoreBrowserCommentIdentity(owner))
-            assertFalse(owner.browserCommentRestoreRequired.value)
-            assertEquals(1, sends)
-            assertEquals(2, restores)
-        } finally {
-            store.close()
-        }
-    }
-
-    @Test
-    fun challengedBrowserRefreshKeepsTheVerifiedAccount() = runTest {
-        var challenged = false
-        val mock = MockEngine {
-            if (challenged) throw BrowserVerificationRequired()
-            respond("""{"id":"fixture-person","name":"Fixture"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-        }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {})
-        try {
-            assertEquals(BrowserSessionStatus.Authenticated, store.refreshBrowserSession())
-            val owner = store.client
-            val session = store.session
-            challenged = true
-            assertEquals(BrowserSessionStatus.Unavailable, store.refreshBrowserSession())
-            assertSame(owner, store.client)
-            assertEquals(session, store.session)
-            assertEquals(BrowserSessionStatus.Authenticated, store.browserSessionStatus.value)
-        } finally {
-            store.close()
-        }
-    }
-
-    @Test
-    fun oldBrowserVerificationCannotDismissOrConfirmANewerChallenge() = runTest {
-        val mock = MockEngine { error("Unexpected request") }
-        val store = ZhihuAccountStore(null, object : HttpClientEngine by mock, BrowserAccountEngine {})
-        try {
-            val owner = store.client
-            val pending = assertNotNull(owner.browserVerification)
-            val firstResult = CompletableDeferred<Boolean>()
-            owner.reportBrowserVerification({ true }, firstResult::await)
-            val first = assertNotNull(pending.value)
-            assertTrue(first.open())
-            val late = async(start = CoroutineStart.UNDISPATCHED) { first.check() }
-            owner.reportBrowserVerification({ true }) { true }
-            val second = assertNotNull(pending.value)
-            first.dismiss()
-            firstResult.complete(true)
-            assertFalse(late.await())
-            assertSame(second, pending.value)
+            assertEquals("synthetic-next", store.session.cookies["z_c0"])
+            assertFalse(Files.exists(file))
         } finally {
             store.close()
         }
@@ -571,6 +433,49 @@ class ZhihuAccountClientTest {
             assertEquals(listOf("viewer", "rotated-alias", "rotated-alias"), switches)
             assertEquals(listOf("other", "alias"), posts)
         }
+        for (boundary in listOf("switch", "cookie", "restore")) {
+            val storage = SyntheticAccountStorage()
+            val otherTab = ZhihuAccountRepository(storage)
+            val initial = ZhihuAccounts(viewer.id, listOf(saved(viewer)))
+            val replacement = initial.copy(accounts = listOf(saved(viewer).copy(session = initial.session.copy(cookies = mutableMapOf("z_c0" to "synthetic-external")))))
+            otherTab.saveAccounts(initial)
+            var externalWrites: Int? = null
+            val lateEngine = MockEngine { request ->
+                val path = request.url.encodedPath
+                val cookie = request.headers[HttpHeaders.Cookie].orEmpty().substringAfter("z_c0=").substringBefore(';')
+                val reachedBoundary = when (boundary) {
+                    "switch" -> path == "/account/switch" && cookie == "viewer"
+                    "cookie" -> path == "/comment"
+                    else -> path == "/account/switch" && cookie == "alias"
+                }
+                if (reachedBoundary) {
+                    otherTab.loadAccounts()
+                    otherTab.saveAccounts(replacement)
+                    externalWrites = storage.writes
+                    storage.notifyChanges()
+                }
+                when (path) {
+                    "/account/switch" -> {
+                        val target = if (cookie == "viewer") "alias" else "viewer"
+                        respond("""{"uid":"$target","access_token":"synthetic-access","cookie":{"z_c0":"$target"}}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                    "/comment" -> respond("{}", headers = if (boundary == "cookie") headersOf(HttpHeaders.SetCookie, "z_c0=synthetic-late; Path=/") else headersOf(HttpHeaders.ContentType, "application/json"))
+                    else -> error("Unexpected identity request")
+                }
+            }
+            ZhihuAccountStore(ZhihuAccountRepository(storage), lateEngine, isBrowserPlatform = true).use { store ->
+                val owner = store.client
+                assertFailsWith<DisplayFailure>(boundary) {
+                    store.commentIdentities.sendAs(owner, CommentSender(viewer.id, if (boundary == "cookie") viewer else alias)) { client, _ ->
+                        client.post("https://www.zhihu.com/comment")
+                    }
+                }
+                assertFalse(owner.isCurrent, boundary)
+                assertEquals(replacement, store.accountsState.value, boundary)
+                assertEquals(replacement, otherTab.loadAccounts(), boundary)
+                assertEquals(assertNotNull(externalWrites), storage.writes, "Late $boundary must not write the new session")
+            }
+        }
     }
 
     @Test
@@ -780,6 +685,156 @@ class ZhihuAccountClientTest {
             store.close()
             engine.close()
         }
+    }
+
+    @Test
+    fun sharedAccountStorageReloadsWithoutWritingAndRejectsLateOwners() = runTest {
+        val storage = SyntheticAccountStorage()
+        val otherTab = ZhihuAccountRepository(storage)
+        val session = ZhihuAccountSession(
+            login = true,
+            username = "Fixture",
+            profile = ZhihuAccountProfileSnapshot("fixture-A", "Fixture"),
+            cookies = mutableMapOf("z_c0" to "synthetic-cookie"),
+            mobileAccessToken = "synthetic-access",
+            mobileRefreshToken = "synthetic-refresh",
+            mobileTokenType = "bearer",
+            mobileTokenExpiresAt = 123456L,
+        )
+        val saved = ZhihuAccounts(
+            "fixture-A",
+            listOf(ZhihuSavedAccount("fixture-A", session, session.copy(username = "Pending"))),
+            mapOf("d_c0" to "synthetic-guest"),
+        )
+        otherTab.saveAccounts(saved)
+        val store = ZhihuAccountStore(ZhihuAccountRepository(storage), emptyMockEngine(), isBrowserPlatform = true)
+        try {
+            assertTrue(store.isBrowserPlatform)
+            assertNull(store.http403Log.file)
+            assertEquals(saved, store.accountsState.value)
+            val owner = store.client
+            owner.save(session.copy(cookies = mutableMapOf("z_c0" to "synthetic-refreshed")))
+            assertEquals(store.accountsState.value, otherTab.loadAccounts())
+            assertEquals(saved.accounts.single().pendingCommentIdentity, store.accounts.single().pendingCommentIdentity)
+            owner.reportHumanVerification("https://www.zhihu.com/account/unhuman")
+            owner.beginHumanVerification()
+            otherTab.clear()
+            val afterRemoval = storage.writes
+            storage.notifyChanges()
+            assertFalse(owner.isCurrent, "External logout must also invalidate a client doing verification")
+            assertFalse(store.session.login)
+            assertFailsWith<IllegalStateException> { owner.save(session) }
+            assertEquals(afterRemoval, storage.writes, "Reload must not write the repository")
+
+            otherTab.saveAccounts(saved)
+            storage.notifyChanges()
+            val lateOwner = store.client
+            otherTab.clear()
+            val beforeLateSave = storage.writes
+            assertFailsWith<ZhihuAccountStorageChangedException> { lateOwner.save(session) }
+            assertFalse(lateOwner.isCurrent)
+            assertFalse(store.session.login)
+            assertNull(storage.text)
+            assertEquals(beforeLateSave, storage.writes, "A delayed storage event cannot resurrect credentials")
+
+            otherTab.saveAccounts(saved)
+            storage.notifyChanges()
+            val beforeSwitch = store.client
+            val switched = saved.copy(accounts = listOf(saved.accounts.single().copy(session = session.copy(username = "Updated"))))
+            otherTab.saveAccounts(switched)
+            val beforeClear = storage.writes
+            assertFailsWith<ZhihuAccountStorageChangedException> { store.clear() }
+            assertFalse(beforeSwitch.isCurrent)
+            assertEquals(switched, store.accountsState.value)
+            assertEquals(beforeClear, storage.writes)
+        } finally {
+            store.close()
+        }
+        assertTrue(storage.listeners.isEmpty())
+        val afterClose = store.accountsState.value
+        otherTab.clear()
+        storage.notifyChanges()
+        assertEquals(afterClose, store.accountsState.value)
+    }
+
+    @Test
+    fun sharedAccountStorageFailuresPreserveDataAndFailClosed() = runTest {
+        val storage = SyntheticAccountStorage()
+        val corrupt = """{"accounts":"synthetic-private-value"}"""
+        storage.text = corrupt
+        val failure = assertFailsWith<IllegalStateException> {
+            ZhihuAccountStore(ZhihuAccountRepository(storage), emptyMockEngine(), isBrowserPlatform = true)
+        }
+        assertFalse(failure.toString().contains("synthetic-private-value"))
+        assertEquals(corrupt, storage.text)
+        assertEquals(0, storage.writes)
+        storage.text = null
+        val store = ZhihuAccountStore(ZhihuAccountRepository(storage), emptyMockEngine(), isBrowserPlatform = true)
+        try {
+            val session = ZhihuAccountSession(login = true, username = "Fixture", cookies = mutableMapOf("z_c0" to "synthetic-cookie"))
+            storage.writesAllowed = false
+            assertFailsWith<IllegalStateException> { store.save(session) }
+            assertFalse(store.session.login)
+            assertNull(storage.text)
+            storage.writesAllowed = true
+            store.save(session)
+            val persisted = storage.text
+            storage.writesAllowed = false
+            assertFailsWith<IllegalStateException> { store.client.save(session.copy(cookies = mutableMapOf("z_c0" to "synthetic-new"))) }
+            assertFailsWith<IllegalStateException> { store.clear() }
+            assertEquals(session, store.session)
+            assertEquals(persisted, storage.text)
+            assertTrue(store.client.isCurrent)
+            val owner = store.client
+            storage.readsAllowed = false
+            assertFailsWith<IllegalStateException> { storage.notifyChanges() }
+            assertFalse(owner.isCurrent)
+            assertEquals(persisted, storage.text)
+            assertTrue(storage.listeners.isEmpty())
+        } finally {
+            store.close()
+        }
+        storage.readsAllowed = true
+        storage.writesAllowed = true
+        ZhihuAccountStore(ZhihuAccountRepository(storage), emptyMockEngine(), isBrowserPlatform = true).use { reopened ->
+            val owner = reopened.client
+            storage.text = corrupt
+            assertFailsWith<IllegalStateException> { storage.notifyChanges() }
+            assertFalse(owner.isCurrent)
+            assertEquals(corrupt, storage.text)
+            assertTrue(storage.listeners.isEmpty())
+        }
+    }
+
+    private class SyntheticAccountStorage : ZhihuAccountStorage {
+        var text: String? = null
+        var writes = 0
+        var readsAllowed = true
+        var writesAllowed = true
+        val listeners = mutableSetOf<() -> Unit>()
+
+        override fun read(): String? {
+            check(readsAllowed) { "Synthetic storage read failed" }
+            return text
+        }
+
+        override fun write(text: String, expectedText: String?) = commit(text, expectedText)
+
+        override fun clear(expectedText: String?) = commit(null, expectedText)
+
+        private fun commit(next: String?, expected: String?) {
+            check(writesAllowed) { "Synthetic storage writes disabled" }
+            if (text != expected) throw ZhihuAccountStorageChangedException()
+            text = next
+            writes++
+        }
+
+        override fun observeChanges(onChanged: () -> Unit): AutoCloseable {
+            listeners += onChanged
+            return AutoCloseable { listeners -= onChanged }
+        }
+
+        fun notifyChanges() = listeners.toList().forEach { it() }
     }
 
     private fun emptyMockEngine(): HttpClientEngine =

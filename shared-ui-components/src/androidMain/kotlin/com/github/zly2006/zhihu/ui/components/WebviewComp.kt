@@ -43,15 +43,20 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.size
@@ -195,6 +200,9 @@ class CustomWebView : WebView {
         }
     }
 
+    internal var onImageContextMenu: ((String, Offset) -> Unit)? = null
+    private var lastPressPoint: Offset? = null
+
     var document: Document? = null
         private set
     private var articleLanguageTag: String? = null
@@ -224,6 +232,26 @@ class CustomWebView : WebView {
         )
     }
 
+    override fun showContextMenu(): Boolean = showImageContextMenu(lastPressPoint) || super.showContextMenu()
+
+    override fun showContextMenu(x: Float, y: Float): Boolean = showImageContextMenu(Offset(x, y)) || super.showContextMenu(x, y)
+
+    /** 仅接管自有图片动作，文字选区和系统 Assist 仍交给 WebView。 */
+    private fun showImageContextMenu(localPoint: Offset?): Boolean {
+        val show = onImageContextMenu ?: return false
+        val result = hitTestResult
+        if (result.type != HitTestResult.IMAGE_TYPE && result.type != HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false
+        val image = document?.select("img[src='${result.extra}']")?.first()
+        val url = image?.let { extractImageUrl(it::attr) }
+            ?: result.extra?.takeIf { !it.startsWith("data") }
+            ?: return false
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        val point = localPoint ?: Offset(width / 2f, height / 2f)
+        show(url, Offset(location[0] + point.x, location[1] + point.y))
+        return true
+    }
+
     override fun scrollTo(x: Int, y: Int) {
         // 禁止 WebView 自己滚动，所有滚动都通过 scrollToHeightCallback 回调到 Compose 层处理
         super.scrollTo(0, 0)
@@ -234,6 +262,7 @@ class CustomWebView : WebView {
      * 使 Compose 的 nestedScroll/overscroll 能接管所有的拖动。
      */
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) lastPressPoint = Offset(event.x, event.y)
         parent?.requestDisallowInterceptTouchEvent(false)
         doubleTapDetector.onTouchEvent(event)
         if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
@@ -456,6 +485,10 @@ fun WebviewComp(
     val currentOnNavigate = rememberUpdatedState(LocalNavigator.current.onNavigate)
     val onNavigate = remember { { destination: NavDestination -> currentOnNavigate.value(destination) } }
     val useHardwareAcceleration = androidSettingsStore(context).getBoolean("webviewHardwareAcceleration", true)
+    val miuix = settingSkinIsMiuix()
+    var imageMenu by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    val showImageMenu: (String, Offset) -> Unit = remember { { url, point -> imageMenu = url to point } }
+    DisposableEffect(miuix) { onDispose { imageMenu = null } }
     // JS 上报的内容高度（CSS 像素 = dp，WebView viewport 默认 1 CSS px = 1 dp）；
     // 0 表示尚未收到上报（等待 onPageFinished），此时用 wrapContentSize 避免撑满未知高度
     var contentHeightDp by remember { mutableIntStateOf(0) }
@@ -480,6 +513,7 @@ fun WebviewComp(
                 newWebView
             }
             view.onNavigateCallback = onNavigate
+            view.onImageContextMenu = if (miuix) showImageMenu else null
             view.darkTheme = darkTheme
             if (scrollState != null) {
                 view.scrollToHeightCallback = { elementY, maxY ->
@@ -491,7 +525,12 @@ fun WebviewComp(
             view.onContentHeightCallback = { height ->
                 coroutineScope.launch(Dispatchers.Main) { contentHeightDp = height }
             }
-            view.onPageStartedCallback = { coroutineScope.launch(Dispatchers.Main) { contentHeightDp = 0 } }
+            view.onPageStartedCallback = {
+                coroutineScope.launch(Dispatchers.Main) {
+                    contentHeightDp = 0
+                    imageMenu = null
+                }
+            }
             view.onDoubleTapCallback = onDoubleTap
             onLoad(view)
         },
@@ -503,6 +542,7 @@ fun WebviewComp(
         onRelease = { frameLayout ->
             val view = frameLayout.getChildAt(0) as? CustomWebView ?: return@AndroidView
             if (view.onNavigateCallback === onNavigate) view.onNavigateCallback = null
+            if (view.onImageContextMenu === showImageMenu) view.onImageContextMenu = null
             if (existingWebView != null) {
                 (view.parent as? ViewGroup)?.removeView(view)
             } else {
@@ -514,6 +554,50 @@ fun WebviewComp(
             }
         },
     )
+    val selectedImage = imageMenu
+    if (miuix && selectedImage != null) {
+        val (url, point) = selectedImage
+        AppImageContextMenu(
+            expanded = true,
+            onDismissRequest = { imageMenu = null },
+            windowImageBounds = null,
+            windowPressPoint = point,
+            modifier = Modifier.testTag("webview_image_context_menu"),
+        ) {
+            AppDropdownMenuItem(
+                text = { Text(WidgetsStrings.viewImage) },
+                onClick = {
+                    imageMenu = null
+                    OpenImageDialog(context, url).show()
+                },
+            )
+            AppDropdownMenuItem(
+                text = { Text(WidgetsStrings.openInBrowser) },
+                onClick = {
+                    imageMenu = null
+                    openInSystemBrowser(context, url)
+                },
+            )
+            AppDropdownMenuItem(
+                text = { Text(WidgetsStrings.saveImage) },
+                onClick = {
+                    imageMenu = null
+                    GlobalScope.launch(Dispatchers.Main) {
+                        saveImageToGallery(context, androidZhihuAccountStore(context).client.httpClient(), url)
+                    }
+                },
+            )
+            AppDropdownMenuItem(
+                text = { Text(WidgetsStrings.shareImage) },
+                onClick = {
+                    imageMenu = null
+                    GlobalScope.launch(Dispatchers.Main) {
+                        shareImage(context, androidZhihuAccountStore(context).client.httpClient(), url)
+                    }
+                },
+            )
+        }
+    }
 }
 
 private class UserFilesPathHandler(

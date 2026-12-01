@@ -28,25 +28,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -59,7 +60,10 @@ import com.github.zly2006.zhihu.data.FeedDisplayItem
 import com.github.zly2006.zhihu.data.authorDestination
 import com.github.zly2006.zhihu.data.officialBadge
 import com.github.zly2006.zhihu.data.plainSearchText
+import com.github.zly2006.zhihu.data.rawAuthor
 import com.github.zly2006.zhihu.data.sourceLabel
+import com.github.zly2006.zhihu.i18n.ContentStrings
+import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.navigation.Account
 import com.github.zly2006.zhihu.navigation.LocalNavigator
@@ -84,39 +88,29 @@ internal fun FeedCardMenuBox(
     menuItems: @Composable ColumnScope.(dismissMenu: () -> Unit) -> Unit,
 ) {
     val navigator = LocalNavigator.current
-    Box {
-        AppIconButton(
-            onClick = { onShowMenuChange(true) },
-            modifier = Modifier.size(AppDimens.TouchTarget),
-        ) {
-            AppIcon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = WidgetsStrings.moreOptions,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(AppDimens.IconSizeCompact),
-            )
-        }
-        AppDropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { onShowMenuChange(false) },
-        ) {
-            menuItems { onShowMenuChange(false) }
+    AppMoreMenu(
+        expanded = showMenu,
+        onExpand = { onShowMenuChange(true) },
+        onDismissRequest = { onShowMenuChange(false) },
+        contentDescription = WidgetsStrings.moreOptions,
+        menuModifier = Modifier.testTag("feed_card_more_menu"),
+    ) {
+        menuItems { onShowMenuChange(false) }
+        AppDropdownMenuItem(
+            text = { Text(WidgetsStrings.appearanceSettings) },
+            onClick = {
+                onShowMenuChange(false)
+                navigator.onNavigate(Account.AppearanceSettings())
+            },
+        )
+        if (item.isQualityFiltered) {
             AppDropdownMenuItem(
-                text = { Text(WidgetsStrings.appearanceSettings) },
+                text = { Text(WidgetsStrings.adjustQualityFilter) },
                 onClick = {
                     onShowMenuChange(false)
-                    navigator.onNavigate(Account.AppearanceSettings())
+                    navigator.onNavigate(Account.RecommendSettings(QUALITY_FILTER_MODE_PREFERENCE_KEY))
                 },
             )
-            if (item.isQualityFiltered) {
-                AppDropdownMenuItem(
-                    text = { Text(WidgetsStrings.adjustQualityFilter) },
-                    onClick = {
-                        onShowMenuChange(false)
-                        navigator.onNavigate(Account.RecommendSettings(QUALITY_FILTER_MODE_PREFERENCE_KEY))
-                    },
-                )
-            }
         }
     }
 }
@@ -132,11 +126,10 @@ internal fun FeedCardContent(
     showFeedThumbnail: Boolean,
     thumbnailModel: ImageRequest?,
     pinImages: List<DataHolder.Pin.ContentImage>,
-    showMenu: Boolean,
-    onShowMenuChange: (Boolean) -> Unit,
-    menuItems: @Composable ColumnScope.(dismissMenu: () -> Unit) -> Unit,
+    moreMenu: @Composable () -> Unit,
     showSourceLabel: Boolean,
     titleTrailingContent: (@Composable () -> Unit)?,
+    prominentMetadata: (@Composable () -> Unit)?,
 ) {
     val settings = rememberSettingsStore()
     val fontSizePercent by rememberObservedSetting(settings, PREF_FONT_SIZE) { getInt(PREF_FONT_SIZE, 100) }
@@ -155,6 +148,16 @@ internal fun FeedCardContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp).testTag("feed_quality_filter_reason"),
         )
+    }
+    if (prominentMetadata != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        ) {
+            Box(Modifier.weight(1f)) { prominentMetadata() }
+            moreMenu()
+        }
     }
     if (item.title.isNotEmpty()) {
         val titleStyle = if (isMiuix) {
@@ -214,8 +217,14 @@ internal fun FeedCardContent(
             }
         }
         PinFeedImages(images = visiblePinImages, modifier = Modifier.padding(top = AppDimens.Space8))
-        val details = item.displayDetails
-        if (details.isNotEmpty() || (item.avatarSrc != null && item.authorName != null)) {
+        val details = if (prominentMetadata == null) item.displayDetails else ""
+        val rawAuthor = item.rawAuthor
+        val avatarSrc = (item.avatarSrc ?: rawAuthor?.avatarUrl)?.takeIf(String::isNotBlank)
+        val authorName = (item.authorName ?: rawAuthor?.name)
+            ?.let { item.feed.plainSearchText(it) }
+            ?.takeUnless { it.isBlank() || it == "loading..." }
+        val hasAuthorLine = avatarSrc != null || authorName != null
+        if (details.isNotEmpty() || hasAuthorLine) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = AppDimens.Space8),
                 verticalAlignment = Alignment.CenterVertically,
@@ -224,30 +233,45 @@ internal fun FeedCardContent(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(AppDimens.ContentMetadataSpacing),
                 ) {
-                    val avatarSrc = item.avatarSrc
-                    val authorName = item.authorName?.let { item.feed.plainSearchText(it) }
-                    if (avatarSrc != null && authorName != null) {
-                        val authorDestination = remember(item) { item.authorDestination }
+                    if (hasAuthorLine) {
+                        val authorDestination = item.authorDestination
+                        val authorLabel = authorName
+                            ?: authorDestination?.name?.takeIf(String::isNotBlank)
+                            ?: ContentStrings.unknownAuthor
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable(enabled = authorDestination != null) {
-                                authorDestination?.let(navigator.onNavigate)
+                            modifier = if (authorDestination != null) {
+                                Modifier
+                                    .heightIn(min = AppDimens.TouchTarget)
+                                    .semantics { contentDescription = authorLabel }
+                                    .clickable(
+                                        interactionSource = null,
+                                        indication = contentClickFeedback(RoundedCornerShape(AppDimens.SmallCornerRadius)),
+                                        onClickLabel = ReaderStrings.viewContentAuthor,
+                                        role = Role.Button,
+                                    ) { navigator.onNavigate(authorDestination.copy()) }
+                            } else {
+                                Modifier
                             },
                         ) {
-                            AsyncImage(
-                                model = avatarSrc,
-                                contentDescription = WidgetsStrings.avatar,
-                                modifier = Modifier.clip(CircleShape).size(AppDimens.AvatarSizeSmall),
-                            )
-                            Spacer(Modifier.width(AppDimens.Space8))
-                            Text(
-                                text = authorName,
-                                style = if (isMiuix) LocalAppSkinTokens.current.footnote1 else MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
+                            if (avatarSrc != null) {
+                                AsyncImage(
+                                    model = avatarSrc,
+                                    contentDescription = WidgetsStrings.avatar.takeIf { authorDestination == null && authorName == null },
+                                    modifier = Modifier.clip(CircleShape).size(AppDimens.AvatarSizeSmall),
+                                )
+                            }
+                            if (authorName != null) {
+                                if (avatarSrc != null) Spacer(Modifier.width(AppDimens.Space8))
+                                Text(
+                                    text = authorName,
+                                    style = if (isMiuix) LocalAppSkinTokens.current.footnote1 else MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
                             val authorBadge = item.authorBadgeV2.officialBadge()
                             if (authorBadge?.isUsefulInList == true) {
                                 Spacer(Modifier.width(AppDimens.ContentMetadataSpacing))
@@ -265,9 +289,7 @@ internal fun FeedCardContent(
                         )
                     }
                 }
-                if (details.isNotEmpty()) {
-                    FeedCardMenuBox(item, showMenu, onShowMenuChange, menuItems)
-                }
+                if (details.isNotEmpty()) moreMenu()
             }
         }
     }

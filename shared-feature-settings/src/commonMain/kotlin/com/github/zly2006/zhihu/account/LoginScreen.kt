@@ -142,6 +142,7 @@ fun LoginScreen(
     val phoneLoginState = if (LoginMethod.Phone in supportedLoginMethods) rememberPhoneLoginState() else null
     var noticesConfirmed by rememberSetting(settings, "loginNoticesConfirmed", false)
     val accountStore = rememberZhihuAccountStore()
+    val pageOwner = remember(accountStore) { accountStore.client }
     val loginReceipt by accountStore.loginSuccessReceipt.collectAsState()
 
     if (!noticesConfirmed) {
@@ -164,7 +165,7 @@ fun LoginScreen(
         // 控制器在提交后发布属于新 client 的 receipt；页面重建不保留旧导航回调。
         onLoginSuccess = {},
     ) {
-        loginReceipt?.let { receipt ->
+        loginReceipt?.takeIf { !accountStore.isBrowserPlatform || pageOwner.isCurrent }?.let { receipt ->
             val complete = { if (accountStore.consumeLoginSuccess(receipt)) onLoginComplete() }
             AppDialog(
                 onDismissRequest = complete,

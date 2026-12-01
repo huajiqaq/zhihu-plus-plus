@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -134,6 +135,9 @@ fun <T> PaginatedList(
     loadError: () -> String?,
     onRetry: () -> Unit,
     initialLoadingContent: (@Composable () -> Unit)? = null,
+    canAutoLoadMore: Boolean = items.isNotEmpty(),
+    emptyTitle: String = WidgetsStrings.emptyContent,
+    showEndOfList: Boolean = true,
     itemContent: @Composable LazyItemScope.(T) -> Unit,
 ) {
     val displayedItems = items.toList()
@@ -158,12 +162,20 @@ fun <T> PaginatedList(
     val ended = isEnd()
     val loading = isLoading()
     val error = loadError()
-    LaunchedEffect(shouldLoadMore, displayedItems.size, ended, loading, error) {
-        if (shouldLoadMore && displayedItems.isNotEmpty() && !ended && !loading && error == null) {
+    LaunchedEffect(shouldLoadMore, displayedItems.size, canAutoLoadMore, ended, loading, error) {
+        if (shouldLoadMore && canAutoLoadMore && !ended && !loading && error == null) {
             loadMore()
         }
     }
 
+    val refreshViewports = LocalListRefreshViewports.current
+    if (refreshViewports != null) {
+        DisposableEffect(refreshViewports, listState, reverseLayout) {
+            val viewport = ListRefreshViewport(listState, reverseLayout)
+            refreshViewports.add(viewport)
+            onDispose { refreshViewports.remove(viewport) }
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = modifier,
@@ -202,11 +214,11 @@ fun <T> PaginatedList(
                 loading -> (footer ?: ProgressIndicatorFooter).invoke(listState)
                 ended && displayedItems.isEmpty() -> {
                     AppEmptyState(
-                        title = WidgetsStrings.emptyContent,
+                        title = emptyTitle,
                         modifier = Modifier.padding(top = AppDimens.Space24),
                     )
                 }
-                ended && !showContentEndMarker -> {
+                ended && showEndOfList && !showContentEndMarker -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -221,7 +233,7 @@ fun <T> PaginatedList(
                 }
             }
         }
-        if (ended && !loading && error == null && displayedItems.isNotEmpty() && showContentEndMarker) {
+        if (ended && showEndOfList && !loading && error == null && displayedItems.isNotEmpty() && showContentEndMarker) {
             pageTurnContentEndMarker()
         }
     }

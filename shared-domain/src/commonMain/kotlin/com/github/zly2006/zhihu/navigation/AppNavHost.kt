@@ -117,7 +117,7 @@ class AppNavHost internal constructor(
 
 /** 路由序列化结构变更时更新命名空间；旧返回栈不解码，直接从当前根开始。 */
 @Composable
-fun rememberAppNavHost(startDestination: NavDestination): AppNavHost = key("page-instance-stack-v2") {
+fun rememberAppNavHost(startDestination: NavDestination): AppNavHost = key("page-instance-stack-v3") {
     val stack = rememberNavBackStack<AppNavEntry>(AppNavEntry.Root("root", startDestination))
     remember(stack) { AppNavHost(stack) }
 }

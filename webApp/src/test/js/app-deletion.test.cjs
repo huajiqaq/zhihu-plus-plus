@@ -186,7 +186,7 @@ function environment() {
         return page;
     }
     function seed() {
-        for (const key of ['zhihu++:settings:creation_answer_draft', 'zhihu++:notifications:enabled', 'zhihu++:file:history.json', 'zhihu++:file:home_feed_startup_cache_server_guest.json', 'zhihu-system-notifications:v1:/app/:state', 'zhihu-system-notifications:v1:/app/:read-revision', 'zhihu-system-notifications:v1:/app/:probe:broken', 'other-app:sentinel', 'zhihu++:file:unowned.json', 'zhihu-system-notifications:v1:/other/:state']) values.set(key, 'CORRUPT SYNTHETIC VALUE');
+        for (const key of ['zhihu++:accounts:v1', 'zhihu++:accounts:unowned', 'zhihu++:settings:creation_answer_draft', 'zhihu++:notifications:enabled', 'zhihu++:file:history.json', 'zhihu++:file:home_feed_startup_cache_server_guest.json', 'zhihu-system-notifications:v1:/app/:state', 'zhihu-system-notifications:v1:/app/:read-revision', 'zhihu-system-notifications:v1:/app/:probe:broken', 'other-app:sentinel', 'zhihu++:file:unowned.json', 'zhihu-system-notifications:v1:/other/:state']) values.set(key, 'CORRUPT SYNTHETIC VALUE');
         for (const name of ['zhihu-plus-content-filter', 'zhihu-plus-local-content', 'zhihu++:offline-nlp:v1', 'zhihu-notification-clicks-v1:/app/', 'other-app-db', 'zhihu-notification-clicks-v1:/other/']) dbData.set(name, new Map());
         for (const name of ['zhihu++:app:v1:%2Fapp%2F:meta', 'zhihu++:app:v1:%2Fapp%2F:broken', 'zhihu++:offline-nlp-runtime:old', 'other-app-cache', 'zhihu++:app:v1:%2Fother%2F:meta']) cacheData.set(name, new Map());
     }
@@ -205,7 +205,8 @@ test('deletes only owned data, including corrupt entries, and certifies no app m
     assert.equal(e.values.get('zhihu++:app-deletion:v1'), 'deleted:%2Fapp%2F');
     assert.equal(heading(page), 'Zhihu++ deleted');
     assert.equal(unrelated.stopMessages, 0);
-    for (const key of ['other-app:sentinel', 'zhihu++:file:unowned.json', 'zhihu-system-notifications:v1:/other/:state']) assert.ok(e.values.has(key));
+    assert.equal(e.values.has('zhihu++:accounts:v1'), false);
+    for (const key of ['other-app:sentinel', 'zhihu++:accounts:unowned', 'zhihu++:file:unowned.json', 'zhihu-system-notifications:v1:/other/:state']) assert.ok(e.values.has(key));
     assert.deepEqual([...e.dbData.keys()].sort(), ['other-app-db', 'zhihu-notification-clicks-v1:/other/']);
     assert.deepEqual([...e.cacheData.keys()].sort(), ['other-app-cache', 'zhihu++:app-deletion-control:v1', 'zhihu++:app:v1:%2Fother%2F:meta']);
     assert.deepEqual([...e.directories.keys()], ['other-app']);
@@ -435,31 +436,17 @@ test('root resource shutdown aborts and drains a late response before deleting o
     assert.equal(e.cacheData.has('compose_web_resources_cache'), false);
 });
 
-test('disabled bridge allows only revocation with the original owner and requires a reply', async () => {
-    const code = jsFunction('shared-domain/src/wasmJsMain/kotlin/com/github/zly2006/zhihu/account/WebBridgeEngine.wasmJs.kt', 'openBrowserBridge');
-    const window = new Events(); window.top = window;
-    const owner = 'a'.repeat(32); let posts = 0;
-    window.postMessage = (data, origin, ports) => {
-        posts++;
-        ports[0].onmessage = event => {
-            assert.equal(event.data.op, 'revokeProfile');
-            assert.equal(event.data.owner, owner);
-            ports[0].postMessage({kind: 'http', status: 200, body: '{"revoked":true}'});
-        };
-        ports[0].postMessage({kind: 'accepted'});
-    };
-    const context = vm.createContext({window, location: {href: 'http://127.0.0.1:8080/', origin: 'http://127.0.0.1:8080'}, URL, navigator: {},
-        zhihuAppDeletion: {canWrite: () => false}, MessageChannel: Channel, Event, setTimeout, clearTimeout});
+test('disabled application cannot start a browser request', () => {
+    const code = jsFunction('shared-domain/src/wasmJsMain/kotlin/com/github/zly2006/zhihu/account/WebBridgeEngine.wasmJs.kt', 'startBrowserRequest');
+    let requests = 0;
+    const context = vm.createContext({window: {zhihuBridge: {request() { requests++; }}},
+        zhihuAppDeletion: {canWrite: () => false}});
     const bridge = vm.runInContext('(' + code + ')', context);
-    let cancelled;
-    bridge('business', 'vote', owner, '', '', '', null, kind => { cancelled = kind; });
-    assert.equal(cancelled, 'cancelled'); assert.equal(posts, 0);
-    const replies = []; let connected = 0;
-    bridge('session', 'revokeProfile', owner, '', '', '', null, (...reply) => replies.push(reply), () => { connected++; });
-    await tick();
-    assert.equal(connected, 1);
-    assert.deepEqual(replies.map(reply => reply[0]), ['http'], 'connection notifications must never become operation results');
-    assert.equal(replies[0][2], '{"revoked":true}');
+    const replies = [];
+    const handle = bridge('https://www.zhihu.com/api/v4/me', 'GET', '{}', '', null, false, (...reply) => replies.push(reply));
+    handle.abort();
+    assert.equal(requests, 0);
+    assert.deepEqual(replies, [['cancelled', 0, '', null, '']]);
 });
 
 test('production NLP runtime shutdown waits a pending cache open and prevents worker startup', async () => {

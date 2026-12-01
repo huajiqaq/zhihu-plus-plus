@@ -17,6 +17,14 @@
 
 package com.github.zly2006.zhihu.ui.subscreens
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,9 +46,15 @@ import com.github.zly2006.zhihu.account.identitySuccessBody
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
 import com.github.zly2006.zhihu.data.ZhihuJson
 import com.github.zly2006.zhihu.i18n.SettingsStrings
+import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
+import com.github.zly2006.zhihu.ui.LocalReadingPlayerOverlayPadding
+import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppIconButton
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppSettingsPage
+import com.github.zly2006.zhihu.ui.components.platformPrefersRefreshButton
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
@@ -84,8 +98,7 @@ fun IdentityManagementScreen() {
     val accountStore = rememberZhihuAccountStore()
     val accountClient = accountStore.client
     val verification by accountClient.verificationState.collectAsState()
-    val restoreRequired by accountClient.browserCommentRestoreRequired.collectAsState()
-    val sessionChangeBlocked = verification.blocksSessionChange || restoreRequired
+    val sessionChangeBlocked = verification.blocksSessionChange
     val userMessages = rememberUserMessageSink()
     val coroutineScope = rememberCoroutineScope()
     var state by remember(accountStore, accountClient) {
@@ -94,12 +107,11 @@ fun IdentityManagementScreen() {
                 currentAccountId = accountStore.session.profile
                     ?.id
                     .orEmpty(),
-                loading = !accountStore.usesBrowserSession,
+                loading = true,
             ),
         )
     }
 
-    var browserListRequested by remember(accountClient) { mutableStateOf(false) }
     var switchTarget by remember(accountClient) { mutableStateOf<ZhihuIdentityAccount?>(null) }
     var showCreateDialog by remember(accountClient) { mutableStateOf(false) }
     var acceptedCreateRules by remember(accountClient) { mutableStateOf(false) }
@@ -111,23 +123,18 @@ fun IdentityManagementScreen() {
         if (state.busy) return
         val owner = accountClient
         if (accountStore.client !== owner) return
-        val session = owner.load()
         state = state.copy(loading = true, errorMessage = null)
+        val session = owner.load()
         val accounts = try {
-            if (accountStore.usesBrowserSession) {
-                browserListRequested = true
-                accountStore.browserIdentityAccounts(owner)
-            } else {
-                ZhihuJson
-                    .decodeJson<ZhihuIdentityAccountListResponse>(
-                        ZhihuJson.json.parseToJsonElement(
-                            owner
-                                .get("https://api.zhihu.com/people/account/list", ZhihuRequestProfile.Mobile) {
-                                    applyIdentityHeaders(owner.load())
-                                }.identitySuccessBody { SettingsStrings.fetchIdentities },
-                        ),
-                    ).data
-            }
+            ZhihuJson
+                .decodeJson<ZhihuIdentityAccountListResponse>(
+                    ZhihuJson.json.parseToJsonElement(
+                        owner
+                            .get("https://api.zhihu.com/people/account/list", ZhihuRequestProfile.Mobile) {
+                                applyIdentityHeaders(owner.load())
+                            }.identitySuccessBody { SettingsStrings.fetchIdentities },
+                    ),
+                ).data
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -145,31 +152,55 @@ fun IdentityManagementScreen() {
     }
 
     LaunchedEffect(accountStore, accountClient) {
-        if (!accountStore.usesBrowserSession) refresh()
+        refresh()
     }
 
-    AppSettingsPage(
-        title = SettingsStrings.identityManagement,
-        onBack = navigator.onNavigateBack,
-        backTag = "identity_management_back_button",
-        modifier = Modifier.testTag(IDENTITY_MANAGEMENT_SCREEN_TAG),
-        pageTurnEnabled = !showCreateDialog && switchTarget == null && switchLoginAccount == null && removeLoginAccount == null,
+    val canRefresh = !state.loading && !state.busy && !sessionChangeBlocked
+    val refreshRemote: () -> Unit = {
+        if (!state.loading && !state.busy && !sessionChangeBlocked) {
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) { refresh() }
+        }
+    }
+    val scrollState = rememberScrollState()
+    AppPullToRefreshBox(
+        isRefreshing = state.loading && state.accounts.isNotEmpty(),
+        refreshEnabled = canRefresh,
+        onRefresh = refreshRemote,
+        showRefreshButton = false,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + LocalReadingPlayerOverlayPadding.current),
+        scrollState = scrollState,
     ) {
-        IdentityManagementContent(
-            state = state,
-            savedAccounts = savedAccounts,
-            browserSession = accountStore.usesBrowserSession,
-            browserListRequested = browserListRequested,
-            sessionChangeBlocked = sessionChangeBlocked,
-            onRetry = { coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) { refresh() } },
-            onSwitchTargetChange = { switchTarget = it },
-            onRemoveLoginAccountChange = { removeLoginAccount = it },
-            onSwitchLoginAccountChange = { switchLoginAccount = it },
-            onCreate = {
-                acceptedCreateRules = false
-                showCreateDialog = true
+        AppSettingsPage(
+            title = SettingsStrings.identityManagement,
+            onBack = navigator.onNavigateBack,
+            backTag = "identity_management_back_button",
+            modifier = Modifier.testTag(IDENTITY_MANAGEMENT_SCREEN_TAG),
+            scrollState = scrollState,
+            actions = {
+                if (platformPrefersRefreshButton()) {
+                    AppIconButton(onClick = refreshRemote, enabled = canRefresh, modifier = Modifier.testTag("identityManagement.refresh")) {
+                        AppIcon(Icons.Default.Refresh, contentDescription = WidgetsStrings.refresh)
+                    }
+                }
             },
-        )
+            pageTurnEnabled = !showCreateDialog && switchTarget == null && switchLoginAccount == null && removeLoginAccount == null,
+        ) {
+            IdentityManagementContent(
+                state = state,
+                savedAccounts = savedAccounts,
+                browserPlatform = accountStore.isBrowserPlatform,
+                sessionChangeBlocked = sessionChangeBlocked,
+                onRetry = refreshRemote,
+                onSwitchTargetChange = { switchTarget = it },
+                onRemoveLoginAccountChange = { removeLoginAccount = it },
+                onSwitchLoginAccountChange = { switchLoginAccount = it },
+                onCreate = {
+                    acceptedCreateRules = false
+                    showCreateDialog = true
+                },
+            )
+        }
     }
 
     switchTarget?.let { account ->
@@ -191,24 +222,20 @@ fun IdentityManagementScreen() {
                             val owner = accountClient
                             val oldSession = owner.load()
                             check(accountStore.client === owner && !owner.verificationState.value.blocksSessionChange) { SettingsStrings.accountChangedOrVerificationNeeded }
-                            val result = if (accountStore.usesBrowserSession) {
-                                accountStore.changeBrowserIdentity(owner, account.id)
-                            } else {
-                                val response = owner.post(
-                                    "https://api.zhihu.com/account/switch",
-                                    ZhihuRequestProfile.Mobile,
-                                ) {
-                                    applyIdentityHeaders(owner.load())
-                                    contentType(ContentType.Application.Json)
-                                    setBody(SwitchAccountRequest(account.id))
-                                }
-                                accountStore.completeIdentityChange(
-                                    owner,
-                                    oldSession,
-                                    response.identitySuccessBody { SettingsStrings.switchAccount },
-                                    account.id,
-                                )
+                            val response = owner.post(
+                                "https://api.zhihu.com/account/switch",
+                                ZhihuRequestProfile.Mobile,
+                            ) {
+                                applyIdentityHeaders(owner.load())
+                                contentType(ContentType.Application.Json)
+                                setBody(SwitchAccountRequest(account.id))
                             }
+                            val result = accountStore.completeIdentityChange(
+                                owner,
+                                oldSession,
+                                response.identitySuccessBody { SettingsStrings.switchAccount },
+                                account.id,
+                            )
                             state = state.copy(
                                 currentAccountId = result.account.id,
                                 switchingToAccountId = null,
@@ -259,21 +286,17 @@ fun IdentityManagementScreen() {
                             val owner = accountClient
                             val oldSession = owner.load()
                             check(accountStore.client === owner && !owner.verificationState.value.blocksSessionChange) { SettingsStrings.accountChangedOrVerificationNeeded }
-                            val result = if (accountStore.usesBrowserSession) {
-                                accountStore.changeBrowserIdentity(owner, null)
-                            } else {
-                                val response = owner.post(
-                                    "https://api.zhihu.com/account/sub/register",
-                                    ZhihuRequestProfile.Mobile,
-                                ) {
-                                    applyIdentityHeaders(owner.load())
-                                }
-                                accountStore.completeIdentityChange(
-                                    owner,
-                                    oldSession,
-                                    response.identitySuccessBody { SettingsStrings.createAccount },
-                                )
+                            val response = owner.post(
+                                "https://api.zhihu.com/account/sub/register",
+                                ZhihuRequestProfile.Mobile,
+                            ) {
+                                applyIdentityHeaders(owner.load())
                             }
+                            val result = accountStore.completeIdentityChange(
+                                owner,
+                                oldSession,
+                                response.identitySuccessBody { SettingsStrings.createAccount },
+                            )
                             state = state.copy(
                                 accounts = state.accounts + result.account,
                                 currentAccountId = result.account.id,

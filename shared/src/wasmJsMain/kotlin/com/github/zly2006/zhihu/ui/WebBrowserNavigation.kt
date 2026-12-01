@@ -34,7 +34,6 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationEventHandler
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.github.zly2006.zhihu.navigation.AppNavEntry
 import com.github.zly2006.zhihu.navigation.AppNavHost
@@ -54,15 +53,14 @@ internal fun WebBrowserNavigation(
     onUnsupported: () -> Unit,
     content: @Composable (WebNavigationHistory) -> Unit,
 ) {
-    val owner = rememberNavigationEventDispatcherOwner(parent = LocalNavigationEventDispatcherOwner.current)
-    val dispatcher = owner.navigationEventDispatcher
+    val dispatcher = checkNotNull(LocalNavigationEventDispatcherOwner.current).navigationEventDispatcher
     val history = remember(main, tabs, dispatcher) { WebNavigationHistory(main, tabs, onUnsupported) }
     DisposableEffect(history) { onDispose(history.attach(dispatcher)::close) }
     LaunchedEffect(history) {
         launch { dispatcher.history.collect { history.sync() } }
         snapshotFlow { history.position }.collect { history.sync() }
     }
-    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner, LocalMainNavigationBinding provides history::bind) {
+    CompositionLocalProvider(LocalMainNavigationBinding provides history::bind) {
         NavigationEventHandler(
             state = rememberNavigationEventState(WebForwardInfo),
             isBackEnabled = history.index > 0,

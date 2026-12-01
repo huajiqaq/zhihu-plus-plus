@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,11 +50,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.data.CommentSortOrder
 import com.github.zly2006.zhihu.i18n.CommentsStrings
+import com.github.zly2006.zhihu.navigation.SegmentCommentHolder
 import com.github.zly2006.zhihu.theme.AppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppButton
@@ -63,12 +66,16 @@ import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppSelectionDropdownMenu
 import com.github.zly2006.zhihu.ui.components.AppSelectionOption
+import com.github.zly2006.zhihu.ui.components.AppTabRow
 import com.github.zly2006.zhihu.ui.components.AppTextButton
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
+import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.ui.components.RecordedVoiceComment
 import com.github.zly2006.zhihu.ui.components.VoiceCommentPlayer
 import com.github.zly2006.zhihu.viewmodel.CommentItem
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 import com.github.zly2006.zhihu.viewmodel.comment.BaseCommentViewModel
+import com.github.zly2006.zhihu.viewmodel.comment.RootCommentViewModel
 
 @Composable
 internal fun CommentScreenHeader(
@@ -84,6 +91,7 @@ internal fun CommentScreenHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space12),
+        horizontalArrangement = if (settingSkinIsMiuix()) Arrangement.spacedBy(AppDimens.Space8) else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -173,26 +181,45 @@ internal fun CommentScreenTabs(
     hasForwards: Boolean,
     normalCount: Int?,
     sentenceCount: Int?,
+    sentenceLowerBound: Int,
     forwardCount: Int?,
     onSelect: (CommentPanelTab) -> Unit,
 ) {
+    val tabs = CommentPanelTab.entries.filter { tab ->
+        (tab != CommentPanelTab.Sentence || hasSentences) && (tab != CommentPanelTab.Forward || hasForwards)
+    }
+    val labels = tabs.map { tab ->
+        val count = when (tab) {
+            CommentPanelTab.Normal -> normalCount
+            CommentPanelTab.Sentence -> sentenceCount
+            CommentPanelTab.Forward -> forwardCount
+        }
+        when {
+            tab == CommentPanelTab.Sentence && sentenceLowerBound > (count ?: 0) -> "${tab.label} ≥$sentenceLowerBound"
+            count != null && (count > 0 || count == 0 && tab == CommentPanelTab.Sentence) -> "${tab.label} $count"
+            else -> tab.label
+        }
+    }
+    if (settingSkinIsMiuix()) {
+        AppTabRow(
+            titles = labels,
+            selectedIndex = tabs.indexOf(selected).coerceAtLeast(0),
+            onSelect = { onSelect(tabs[it]) },
+            modifier = Modifier.fillMaxWidth().testTag("comment_tabs"),
+            testTags = tabs.map { it.tag },
+        )
+        return
+    }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        for (tab in CommentPanelTab.entries) {
-            if (tab == CommentPanelTab.Sentence && !hasSentences || tab == CommentPanelTab.Forward && !hasForwards) continue
+        tabs.forEachIndexed { index, tab ->
             AppChip(
                 selected = selected == tab,
                 modifier = Modifier.testTag(tab.tag),
                 label = {
-                    val count = when (tab) {
-                        CommentPanelTab.Normal -> normalCount
-                        CommentPanelTab.Sentence -> sentenceCount
-                        CommentPanelTab.Forward -> forwardCount
-                    }
-                    val label = if (count != null && count > 0) "${tab.label} $count" else tab.label
-                    Text(label, color = if (selected == tab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(labels[index], color = if (selected == tab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 },
                 onClick = { onSelect(tab) },
             )
@@ -204,7 +231,7 @@ internal fun CommentScreenTabs(
 internal fun CommentScreenRow(
     commentItem: CommentItem,
     readOnly: Boolean,
-    allowDelete: Boolean = true,
+    isThreadHeader: Boolean = false,
     showChildPreview: Boolean,
     voicePreviewPlayer: VoiceCommentPlayer,
     submittedVoices: Map<String, RecordedVoiceComment>,
@@ -214,44 +241,47 @@ internal fun CommentScreenRow(
     actionChipColor: Color,
     actionChipIconColor: Color,
     onDeleteComment: (CommentItem) -> Unit,
-    onChildCommentClick: (CommentItem) -> Unit,
+    onQuickReply: ((parent: CommentItem, row: CommentItem) -> Unit)?,
+    onChildCommentClick: (parent: CommentItem, row: CommentItem) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var isLiked by remember { mutableStateOf(commentItem.item.liked) }
-    var likeCount by remember { mutableIntStateOf(commentItem.item.likeCount) }
+    @Composable
+    fun SwipeableComment(row: CommentItem) {
+        val data = row.item
+        var liked by remember { mutableStateOf(data.liked) }
+        var likeCount by remember { mutableIntStateOf(data.likeCount) }
+        SwipeToReplyContainer(
+            modifier = if (isThreadHeader) Modifier else Modifier.testTag("comment_row_${data.id}"),
+            onReply = onQuickReply?.takeUnless { readOnly }?.let { reply -> { reply(commentItem, row) } },
+        ) {
+            CommentItem(
+                comment = row,
+                readOnly = readOnly,
+                voicePlayer = voicePreviewPlayer,
+                localVoice = data.voiceInfo?.voiceId?.let(submittedVoices::get),
+                quotedSentence = (row.clickTarget?.article as? SegmentCommentHolder)?.segmentContent
+                    ?: data.resourceId?.takeIf {
+                        data.resourceType == "segment" && (viewModel !is RootCommentViewModel || !viewModel.isUsingSegmentFallback)
+                    }?.let(sentenceQuotes::get),
+                isLiked = liked,
+                likeCount = likeCount,
+                isLikeLoading = viewModel.isLikeLoading,
+                toggleLike = {
+                    viewModel.toggleLikeComment(data, paginationEnvironment) {
+                        liked = !liked
+                        likeCount += if (liked) 1 else -1
+                        data.liked = liked
+                        data.likeCount = likeCount
+                    }
+                },
+                onChildCommentClick = if (!readOnly || showChildPreview) ({ onChildCommentClick(commentItem, it) }) else null,
+                onDelete = if (!isThreadHeader && data.canDelete) ({ onDeleteComment(row) }) else null,
+            )
+        }
+    }
 
-    Column {
-        CommentItem(
-            comment = commentItem,
-            readOnly = readOnly,
-            voicePlayer = voicePreviewPlayer,
-            localVoice = commentItem.item.voiceInfo
-                ?.voiceId
-                ?.let(submittedVoices::get),
-            quotedSentence = commentItem.item.resourceId
-                ?.takeIf { commentItem.item.resourceType == "segment" }
-                ?.let(sentenceQuotes::get),
-            isLiked = isLiked,
-            likeCount = likeCount,
-            isLikeLoading = viewModel.isLikeLoading,
-            toggleLike = {
-                viewModel.toggleLikeComment(
-                    commentData = commentItem.item,
-                    environment = paginationEnvironment,
-                ) {
-                    val newLikeState = !isLiked
-                    isLiked = newLikeState
-                    likeCount += if (newLikeState) 1 else -1
-                    commentItem.item.liked = newLikeState
-                    commentItem.item.likeCount = likeCount
-                }
-            },
-            onChildCommentClick = onChildCommentClick.takeIf { !readOnly || showChildPreview },
-            onDelete = if (allowDelete && commentItem.item.canDelete) {
-                { onDeleteComment(commentItem) }
-            } else {
-                null
-            },
-        )
+    FeedItemSurface(modifier = modifier) {
+        SwipeableComment(commentItem)
 
         if (showChildPreview && commentItem.item.childCommentCount > 0) {
             Column(
@@ -261,61 +291,34 @@ internal fun CommentScreenRow(
             ) {
                 if (commentItem.item.childComments.isNotEmpty()) {
                     commentItem.item.childComments.forEach { childComment ->
-                        var liked by remember { mutableStateOf(childComment.liked) }
-                        var likeCount by remember { mutableIntStateOf(childComment.likeCount) }
-                        val childCommentItem = CommentItem(
-                            item = childComment,
-                            clickTarget = null,
-                        )
-                        CommentItem(
-                            comment = childCommentItem,
-                            readOnly = readOnly,
-                            voicePlayer = voicePreviewPlayer,
-                            localVoice = childComment.voiceInfo?.voiceId?.let(submittedVoices::get),
-                            quotedSentence = childComment.resourceId?.takeIf { childComment.resourceType == "segment" }?.let(sentenceQuotes::get),
-                            modifier = Modifier.testTag("comment_row_${childComment.id}"),
-                            isLiked = liked,
-                            likeCount = likeCount,
-                            isLikeLoading = viewModel.isLikeLoading,
-                            toggleLike = {
-                                viewModel.toggleLikeComment(
-                                    commentData = childCommentItem.item,
-                                    environment = paginationEnvironment,
-                                ) {
-                                    val newLikeState = !liked
-                                    liked = newLikeState
-                                    likeCount += if (newLikeState) 1 else -1
-                                    childCommentItem.item.liked = newLikeState
-                                    childCommentItem.item.likeCount = likeCount
-                                }
-                            },
-                            onChildCommentClick = onChildCommentClick,
-                            onDelete = if (childComment.canDelete) {
-                                { onDeleteComment(childCommentItem) }
-                            } else {
-                                null
-                            },
-                        )
+                        key(childComment.id) {
+                            SwipeableComment(viewModel.createCommentItem(childComment, commentItem.clickTarget?.article ?: viewModel.article))
+                        }
                     }
                 }
+                val repliesLabel = CommentsStrings.viewChildCommentCount(commentItem.item.childCommentCount)
                 AppButton(
-                    onClick = { onChildCommentClick(commentItem) },
+                    onClick = { onChildCommentClick(commentItem, commentItem) },
                     modifier = Modifier
-                        .height(28.dp)
-                        .testTag("comment_child_button_${commentItem.item.id}"),
+                        .heightIn(min = AppDimens.TouchTarget)
+                        .testTag("comment_child_button_${commentItem.item.id}")
+                        .semantics { contentDescription = repliesLabel },
                     shape = RoundedCornerShape(50),
                     containerColor = actionChipColor,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = AppDimens.Space12, vertical = AppDimens.Space4),
                 ) {
                     AppIcon(
                         Icons.AutoMirrored.Outlined.Comment,
-                        contentDescription = CommentsStrings.viewChildComments,
+                        contentDescription = null,
                         modifier = Modifier.size(16.dp),
                         tint = actionChipIconColor,
                     )
                     Text(
-                        CommentsStrings.viewChildCommentCount(commentItem.item.childCommentCount),
+                        repliesLabel,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(vertical = 1.dp, horizontal = 4.dp),
                     )

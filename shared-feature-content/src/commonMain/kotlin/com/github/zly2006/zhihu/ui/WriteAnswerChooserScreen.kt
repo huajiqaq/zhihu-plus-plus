@@ -65,7 +65,6 @@ import com.github.zly2006.zhihu.navigation.WriteAnswerChooser
 import com.github.zly2006.zhihu.navigation.resolveContent
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppButton
-import com.github.zly2006.zhihu.ui.components.AppCard
 import com.github.zly2006.zhihu.ui.components.AppCompactTopBar
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppEmptyState
@@ -74,7 +73,9 @@ import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTabRow
 import com.github.zly2006.zhihu.ui.components.AppTextButton
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.ui.components.PaginatedList
+import com.github.zly2006.zhihu.ui.components.emptyRefreshViewport
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.viewmodel.ZhihuApiEnvironment
 import com.github.zly2006.zhihu.viewmodel.rememberPaginationEnvironment
@@ -329,13 +330,20 @@ fun WriteAnswerChooserScreen(args: WriteAnswerChooser) {
         },
     ) { padding ->
         key(accountClient, model.tab) {
+            val listState = scrollStates[selectedIndex]
             AppPullToRefreshBox(
                 isRefreshing = model.isRefreshing,
+                refreshEnabled = !model.isLoading,
                 onRefresh = { model.refresh(environment) },
                 modifier = Modifier.fillMaxSize().padding(padding),
-            ) {
+                contentPadding = PaddingValues(bottom = overlayPadding + AppDimens.Space16),
+                scrollState = listState.takeIf { model.items.isNotEmpty() },
+            ) { contentPadding ->
                 if (model.items.isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(bottom = overlayPadding), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxSize().padding(contentPadding).emptyRefreshViewport(),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         when {
                             model.isLoading || (!model.hasLoaded && model.errorMessage == null) -> AppSpinner(Modifier.testTag("write_answer_chooser_loading"))
                             model.errorMessage != null -> AppEmptyState(
@@ -365,23 +373,18 @@ fun WriteAnswerChooserScreen(args: WriteAnswerChooser) {
                 } else {
                     PaginatedList(
                         items = model.items,
-                        listState = scrollStates[selectedIndex],
+                        listState = listState,
                         onLoadMore = { model.loadMore(environment) },
                         isEnd = { model.isEnd },
                         isLoading = { model.isLoading },
                         loadError = { model.errorMessage },
                         onRetry = { model.retry(environment) },
                         modifier = Modifier.fillMaxSize().testTag("write_answer_list_${model.tab.name.lowercase()}"),
-                        contentPadding = PaddingValues(bottom = overlayPadding + AppDimens.Space16),
+                        contentPadding = contentPadding,
                         key = { it.questionId },
                     ) { choice ->
-                        AppCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppDimens.Space16, vertical = AppDimens.Space4),
-                        ) {
+                        FeedItemSurface {
                             Column(
-                                modifier = Modifier.padding(AppDimens.Space16),
                                 verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
                             ) {
                                 Text(

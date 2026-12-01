@@ -91,7 +91,7 @@ fun rememberVideoPlaybackOpener(): (Video, String, String) -> Unit {
                     check(account.client === owner)
                     val result = owner.withAuthenticatedClient { client, cookies ->
                         fetchHighestQualityZhihuVideoUrl(client, target.video.id.toString(), target.contentId, target.contentType, cookies["_xsrf"]) {
-                            if (!account.usesBrowserSession) signZhihuFetchRequest(cookies)
+                            signZhihuFetchRequest(cookies)
                         }
                     }
                     currentCoroutineContext().ensureActive()

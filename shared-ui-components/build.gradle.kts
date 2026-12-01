@@ -50,6 +50,7 @@ kotlin {
                     implementation(libs.miuix.preference)
                     implementation(libs.miuix.icons)
                     implementation(libs.miuix.glass)
+                    implementation(libs.androidx.navigationevent.compose)
                 }
             }
         androidMain { configureAndroidVariant(miuixThemeMain) }
@@ -82,15 +83,6 @@ kotlin {
             implementation(libs.androidx.webkit)
             implementation(libs.telephoto.zoomable.image.coil3)
             implementation(libs.jsoup)
-        }
-        jvmTest.dependencies {
-            implementation(libs.jb.compose.ui.test)
-            implementation(libs.androidx.navigationevent.compose)
-            implementation(libs.ktor.client.mock)
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

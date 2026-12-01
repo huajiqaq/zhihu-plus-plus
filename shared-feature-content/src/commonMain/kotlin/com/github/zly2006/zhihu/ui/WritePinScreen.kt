@@ -23,9 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +69,7 @@ import com.github.zly2006.zhihu.navigation.WritePin
 import com.github.zly2006.zhihu.platform.rememberPlainTextClipboard
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.util.json
 import com.github.zly2006.zhihu.util.raiseForStatus
 import com.github.zly2006.zhihu.viewmodel.postSigned
@@ -104,7 +102,6 @@ private data class PinTopicTarget(
     val selection: TextRange,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WritePinScreen(destination: WritePin = WritePin()) {
     val navigator = LocalNavigator.current
@@ -160,10 +157,7 @@ fun WritePinScreen(destination: WritePin = WritePin()) {
         mutableStateOf(if (hasUnreadableLocalDraft) ContentStrings.localDraftUnreadable else null)
     }
     var showPreviewSheet by remember(accountClient) { mutableStateOf(false) }
-    val previewSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val previewSheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
     var isPreviewLoading by remember(accountClient) { mutableStateOf(false) }
     var previewHtml by remember(accountClient) { mutableStateOf<String?>(null) }
     var previewUseWebView by remember(accountClient) { mutableStateOf(false) }
@@ -279,7 +273,7 @@ fun WritePinScreen(destination: WritePin = WritePin()) {
             runCatching {
                 val payload = buildPinContentPayload(draft.title.trim(), compilePinMarkdown(draft.content), draft.images)
                 val xsrf = environment.authenticatedCookies()["_xsrf"]
-                check(account.usesBrowserSession && accountClient.load().login || xsrf != null) {
+                check(xsrf != null) {
                     if (publish) ContentStrings.pinPublishXsrfMissing else ContentStrings.pinSaveXsrfMissing
                 }
                 if (account.client !== accountClient) return@launch
@@ -288,7 +282,7 @@ fun WritePinScreen(destination: WritePin = WritePin()) {
                         .postSigned("https://www.zhihu.com/api/v4/content/publish") {
                             contentType(ContentType.Application.Json)
                             header(HttpHeaders.Referrer, "https://www.zhihu.com/")
-                            xsrf?.let { header("x-xsrftoken", it) }
+                            header("x-xsrftoken", xsrf)
                             setBody(PinContentRequest(data = payload))
                         }.raiseForStatus()
                         .json<DataHolder.ContentPublishResponse>()
@@ -302,7 +296,7 @@ fun WritePinScreen(destination: WritePin = WritePin()) {
                         .postSigned("https://api.zhihu.com/content/drafts") {
                             contentType(ContentType.Application.Json)
                             header(HttpHeaders.Referrer, "https://www.zhihu.com/")
-                            xsrf?.let { header("x-xsrftoken", it) }
+                            header("x-xsrftoken", xsrf)
                             setBody(PinContentRequest(data = payload))
                         }.raiseForStatus()
                     null

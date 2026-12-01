@@ -133,18 +133,31 @@ private val feedNavigationJson = Json {
     ignoreUnknownKeys = true
 }
 
-/** 作者行只使用真实 feed 身份，没有作者信息的历史条目不生成作者页。 */
+val FeedDisplayItem.rawAuthor: DataHolder.Author?
+    get() = when (val content = raw) {
+        is DataHolder.Answer -> content.author
+        is DataHolder.Article -> content.author
+        else -> null
+    }
+
+/** 作者页只使用来源提供的身份，不从显示名称或头像推断。 */
 val FeedDisplayItem.authorDestination: Person?
     get() {
-        val author = feed?.target?.author ?: return null
-        val urlToken = author.urlToken.orEmpty()
-        if (author.id.isBlank() && urlToken.isBlank()) return null
-        return Person(
-            id = author.id.ifBlank { Person.EMPTY_ID },
-            urlToken = urlToken,
-            name = feed.plainSearchText(author.name),
-        )
+        val feedAuthor = feed?.target?.author
+        if (feedAuthor != null) {
+            return authorProfile(feedAuthor.id, feedAuthor.urlToken, feed.plainSearchText(feedAuthor.name))
+        }
+        rawAuthor?.let { return authorProfile(it.id, it.urlToken, it.name) }
+        val article = destination as? Article ?: return null
+        return authorProfile(article.authorId, article.authorUrlToken, article.authorName)
     }
+
+private fun authorProfile(id: String, token: String?, name: String): Person? {
+    val userId = id.trim().ifEmpty { Person.EMPTY_ID }
+    val urlToken = token.orEmpty().trim()
+    if (userId == Person.EMPTY_ID && urlToken.isEmpty()) return null
+    return Person(id = userId, urlToken = urlToken, name = name)
+}
 
 val FeedDisplayItem.navDestination: NavDestination?
     get() = destination ?: feed?.navDestination

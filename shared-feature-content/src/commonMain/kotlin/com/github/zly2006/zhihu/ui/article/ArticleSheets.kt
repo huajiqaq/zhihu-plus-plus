@@ -31,9 +31,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +42,7 @@ import com.github.zly2006.zhihu.ui.components.AppBottomSheet
 import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTextButton
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,10 +57,7 @@ internal fun ArticleSummarySheet(
 ) {
     if (!showDialog) return
     val scrollState = rememberScrollState()
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val sheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
     AppBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
@@ -123,10 +119,7 @@ internal fun AigcFlagSheet(
     onSubmitRequest: () -> Unit,
 ) {
     if (!showDialog) return
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val sheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
     AppBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,

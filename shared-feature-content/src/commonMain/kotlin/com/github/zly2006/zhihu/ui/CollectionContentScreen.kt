@@ -17,8 +17,8 @@
 
 package com.github.zly2006.zhihu.ui
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastJoinToString
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.data.FeedDisplayItem
@@ -58,13 +57,12 @@ import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppCard
 import com.github.zly2006.zhihu.ui.components.AppCheckbox
 import com.github.zly2006.zhihu.ui.components.AppDimens
-import com.github.zly2006.zhihu.ui.components.AppDropdownMenu
 import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
-import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
+import com.github.zly2006.zhihu.ui.components.AppMoreMenu
 import com.github.zly2006.zhihu.ui.components.AppLinearProgress
 import com.github.zly2006.zhihu.ui.components.AppLinearProgressIndeterminate
 import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.FeedCard
@@ -90,7 +88,7 @@ fun CollectionContentScreen(
     collectionId: String,
 ) {
     val navigator = LocalNavigator.current
-    val screenViewModel = viewModel { CollectionContentViewModel(collectionId) }
+    val screenViewModel = viewModel { CollectionContentViewModel(collectionId, retainPagingOnRefreshFailure = true) }
     val collectionEnvironment = rememberPaginationEnvironment(allowGuestAccess = false) as CollectionContentEnvironment
     val listState = rememberLazyListState()
     val titleBarScrollState = rememberAppPageTitleBarScrollState()
@@ -128,29 +126,24 @@ fun CollectionContentScreen(
                 scrollState = titleBarScrollState,
                 actions = {
                     if (isArticleHtmlExportSupported) {
-                        Box {
-                            AppIconButton(
-                                onClick = { showActionsMenu = true },
+                        AppMoreMenu(
+                            expanded = showActionsMenu,
+                            onExpand = { showActionsMenu = true },
+                            onDismissRequest = { showActionsMenu = false },
+                            contentDescription = ContentStrings.more,
+                            enabled = screenViewModel.exportDialogState?.isCompleted != false,
+                            modifier = Modifier.testTag("collection_content_more_button"),
+                            menuModifier = Modifier.testTag("collection_content_more_menu"),
+                        ) {
+                            AppDropdownMenuItem(
+                                modifier = Modifier.testTag("collection_content_export_action"),
+                                text = { Text(ContentStrings.exportAllHtml) },
                                 enabled = screenViewModel.exportDialogState?.isCompleted != false,
-                                modifier = Modifier.testTag("collection_content_more_button"),
-                            ) {
-                                AppIcon(Icons.Filled.MoreVert, contentDescription = ContentStrings.more)
-                            }
-                            AppDropdownMenu(
-                                expanded = showActionsMenu,
-                                onDismissRequest = { showActionsMenu = false },
-                                modifier = Modifier.testTag("collection_content_more_menu"),
-                            ) {
-                                AppDropdownMenuItem(
-                                    modifier = Modifier.testTag("collection_content_export_action"),
-                                    text = { Text(ContentStrings.exportAllHtml) },
-                                    enabled = screenViewModel.exportDialogState?.isCompleted != false,
-                                    onClick = {
-                                        showActionsMenu = false
-                                        showExportOptionsDialog = true
-                                    },
-                                )
-                            }
+                                onClick = {
+                                    showActionsMenu = false
+                                    showExportOptionsDialog = true
+                                },
+                            )
                         }
                     }
                 },
@@ -175,17 +168,24 @@ fun CollectionContentScreen(
                 onDismiss = screenViewModel::dismissExportDialog,
             )
         }
-        CollectionContentBody(
-            viewModel = screenViewModel,
-            environment = collectionEnvironment,
-            collectionId = collectionId,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .pageTurnViewportWithGuide(pageTurnTarget),
-            listState = listState,
-            tagPrefix = "collection_content",
-        )
+        AppPullToRefreshBox(
+            isRefreshing = screenViewModel.isRefreshingPage && screenViewModel.collection != null,
+            refreshEnabled = !screenViewModel.isLoading && screenViewModel.exportDialogState?.isCompleted != false,
+            onRefresh = { screenViewModel.refresh(collectionEnvironment) },
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            contentPadding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+            scrollState = listState,
+        ) { listPadding ->
+            CollectionContentBody(
+                viewModel = screenViewModel,
+                environment = collectionEnvironment,
+                collectionId = collectionId,
+                modifier = Modifier.fillMaxSize().pageTurnViewportWithGuide(pageTurnTarget),
+                listState = listState,
+                contentPadding = listPadding,
+                tagPrefix = "collection_content",
+            )
+        }
     }
 }
 
@@ -197,6 +197,7 @@ internal fun CollectionContentBody(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     tagPrefix: String,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     displayItems: List<FeedDisplayItem> = viewModel.displayItems,
     header: @Composable () -> Unit = {},
 ) {
@@ -219,9 +220,10 @@ internal fun CollectionContentBody(
         isEnd = { viewModel.isEnd },
         isLoading = { viewModel.isLoading },
         loadError = { viewModel.errorMessage },
-        onRetry = { if (viewModel.collection == null) viewModel.refresh(environment) else viewModel.loadMore(environment) },
+        onRetry = { viewModel.retry(environment) },
         listState = listState,
         modifier = modifier.testTag("${tagPrefix}_list"),
+        contentPadding = contentPadding,
         footer = ProgressIndicatorFooter,
         topContent = {
             item(0) {

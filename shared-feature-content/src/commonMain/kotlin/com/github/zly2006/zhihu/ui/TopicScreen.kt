@@ -97,6 +97,7 @@ import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppSegmentedControl
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTabRow
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.FeedCard
 import com.github.zly2006.zhihu.ui.components.PaginatedList
@@ -115,6 +116,7 @@ import com.github.zly2006.zhihu.viewmodel.postSigned
 import com.github.zly2006.zhihu.viewmodel.rememberPaginationEnvironment
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -222,6 +224,8 @@ private data class TopicPaging(
     val next: String? = null,
 )
 
+private enum class TopicPageRequest { Append, Refresh }
+
 class TopicViewModel(
     private val topicId: String,
     initialDetail: TopicDetail? = null,
@@ -245,8 +249,10 @@ class TopicViewModel(
         private set
     var ideasSort by mutableStateOf(TopicIdeasSort.Hot)
         private set
-    var isLoading by mutableStateOf(false)
-        private set
+    private var pageRequest by mutableStateOf<TopicPageRequest?>(null)
+    private var failedRefresh = false
+    val isLoading: Boolean get() = pageRequest != null
+    val isRefreshing: Boolean get() = pageRequest == TopicPageRequest.Refresh
     var errorMessage by mutableStateOf<String?>(null)
         private set
     var detailErrorMessage by mutableStateOf<String?>(null)
@@ -274,7 +280,7 @@ class TopicViewModel(
     }
 
     suspend fun loadDetail(environment: PaginationEnvironment) {
-        if (isDetailLoading) return
+        if (isDetailLoading || isFollowingChanging) return
         val generation = ++detailLoadGeneration
         val client = environment.httpClient()
         detailLoadJob = currentCoroutineContext()[Job]
@@ -309,7 +315,7 @@ class TopicViewModel(
         if (selectedTab == tab) return
         loadJob?.cancel()
         loadJob = null
-        isLoading = false
+        pageRequest = null
         selectedTab = tab
         items.clear()
         pinTargets.clear()
@@ -325,7 +331,7 @@ class TopicViewModel(
         if (discussionSort == sort) return
         loadJob?.cancel()
         loadJob = null
-        isLoading = false
+        pageRequest = null
         discussionSort = sort
         items.clear()
         pinTargets.clear()
@@ -341,7 +347,7 @@ class TopicViewModel(
         if (ideasSort == sort) return
         loadJob?.cancel()
         loadJob = null
-        isLoading = false
+        pageRequest = null
         ideasSort = sort
         items.clear()
         pinTargets.clear()
@@ -353,67 +359,87 @@ class TopicViewModel(
         loadMore(environment)
     }
 
-    private suspend fun loadMoreNow(environment: PaginationEnvironment) {
-        if (isEnd) return
+    private suspend fun loadPage(environment: PaginationEnvironment, replace: Boolean) {
         val generation = requestGeneration
-        isLoading = true
-        errorMessage = null
+        val client = environment.httpClient()
         try {
-            val url = nextUrl ?: topicFeedUrl(topicId, selectedTab, discussionSort, ideasSort)
+            val url = (if (replace) null else nextUrl) ?: topicFeedUrl(topicId, selectedTab, discussionSort, ideasSort)
             val json = environment.fetchJson(url, "data[*].content,excerpt,target.author.badge_v2")
                 ?: error(ContentStrings.topicContentEmptyResponse)
             currentCoroutineContext().ensureActive()
-            if (generation != requestGeneration) return
-            val responseItems = (json["data"] as? JsonArray).orEmpty()
+            if (generation != requestGeneration || environment.accountClient?.isCurrent == false || environment.httpClient() !== client) return
+            val responseItems = json["data"] as? JsonArray ?: error(ContentStrings.topicContentEmptyResponse)
+            val pins = mutableMapOf<String, TopicPinTarget>()
             val decodedItems = if (selectedTab == TopicFeedTab.Ideas) {
-                decodeTopicPinFeeds(json) { item, target -> pinTargets[item.stableKey] = target }
+                decodeTopicPinFeeds(json) { item, target -> pins[item.stableKey] = target }
             } else {
-                val feeds = responseItems.mapNotNull { element ->
+                responseItems.mapNotNull { element ->
                     runCatching { ZhihuJson.decodeJson<Feed>(element) }.getOrNull()
-                }
-                feeds.flattenFeeds().map { it.toDisplayItem(enableQualityFilter = false) }
+                }.flattenFeeds().map { it.toDisplayItem(enableQualityFilter = false) }
             }
-            if (responseItems.isNotEmpty() && decodedItems.isEmpty()) {
-                error(ContentStrings.topicContentDecodeError(responseItems.size))
-            }
+            if (responseItems.isNotEmpty() && decodedItems.isEmpty()) error(ContentStrings.topicContentDecodeError(responseItems.size))
             val loadedItems = if (selectedTab == TopicFeedTab.Discussion) {
                 val settings = FeedDisplaySettings(platformSettingsStore())
                 decodedItems.mapNotNull(settings::applyQualityFilter)
             } else {
                 decodedItems
             }
-            loadedItems.forEach { item ->
-                if (items.none { it.stableKey == item.stableKey }) items += item
-            }
             val paging = json["paging"]?.let { ZhihuJson.decodeJson<TopicPaging>(it) }
             val rawNext = paging?.next?.takeIf(String::isNotBlank)
-            nextUrl = rawNext?.let(::normalizeTopicPagingUrl)
+            val next = rawNext?.let(::normalizeTopicPagingUrl)
+            if (replace && rawNext != null && next == null) error(ContentStrings.untrustedPagingUrl)
+
+            // 首刷失败时旧列表、想法元数据及追加游标必须仍属同一页。
+            if (replace) {
+                items.clear()
+                pinTargets.clear()
+                fetchedPageUrls.clear()
+            }
+            pinTargets.putAll(pins)
+            val seen = items.mapTo(mutableSetOf(), FeedDisplayItem::stableKey)
+            items.addAll(loadedItems.filter { seen.add(it.stableKey) })
+            nextUrl = next
             fetchedPageUrls += url
-            isEnd = if (rawNext != null && nextUrl == null) {
+            isEnd = if (rawNext != null && next == null) {
                 errorMessage = ContentStrings.untrustedPagingUrl
                 true
             } else {
-                paging?.isEnd != false || nextUrl == null || nextUrl in fetchedPageUrls
+                paging?.isEnd != false || next == null || next in fetchedPageUrls
             }
             completedPageCount++
-        } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            if (generation == requestGeneration) {
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (generation == requestGeneration && environment.accountClient?.isCurrent != false && environment.httpClient() === client) {
+                failedRefresh = replace
                 errorMessage = error.message ?: error::class.simpleName ?: ContentStrings.unknownError
             }
         } finally {
-            if (generation == requestGeneration) isLoading = false
+            if (generation == requestGeneration) pageRequest = null
         }
     }
 
+    fun refresh(environment: PaginationEnvironment) = requestPage(environment, replace = true)
+
     fun loadMore(environment: PaginationEnvironment) {
-        if (isEnd || isLoading || errorMessage != null || loadJob?.isActive == true) return
-        loadJob = viewModelScope.launch { loadMoreNow(environment) }
+        if (!isEnd && (errorMessage == null || failedRefresh)) requestPage(environment, replace = false)
+    }
+
+    private fun requestPage(environment: PaginationEnvironment, replace: Boolean) {
+        if (isLoading || loadJob?.isActive == true) return
+        failedRefresh = false
+        errorMessage = null
+        pageRequest = if (replace) TopicPageRequest.Refresh else TopicPageRequest.Append
+        loadJob = viewModelScope.launch { loadPage(environment, replace) }
     }
 
     fun retry(environment: PaginationEnvironment) {
-        errorMessage = null
-        loadMore(environment)
+        if (failedRefresh) {
+            refresh(environment)
+        } else {
+            errorMessage = null
+            loadMore(environment)
+        }
     }
 
     fun initializeSection(section: String) {
@@ -559,88 +585,99 @@ fun TopicScreen(topic: Topic) {
             )
         },
     ) { padding ->
-        PaginatedList(
-            items = viewModel.items,
-            onLoadMore = { viewModel.loadMore(environment) },
-            isEnd = { viewModel.isEnd },
-            isLoading = { viewModel.isLoading },
-            loadError = { viewModel.errorMessage },
-            onRetry = { viewModel.retry(environment) },
-            key = FeedDisplayItem::stableKey,
-            listState = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .pageTurnViewportWithGuide(pageTurnTarget),
-            contentPadding = PaddingValues(bottom = AppDimens.Space24),
-            topContent = {
-                item {
-                    TopicHeader(
-                        detail = viewModel.detail,
-                        detailErrorMessage = viewModel.detailErrorMessage,
-                        isDetailLoading = viewModel.isDetailLoading,
-                        destination = topic,
-                        isIntroductionExpanded = isIntroductionExpanded,
-                        onIntroductionExpandedChange = { isIntroductionExpanded = it },
-                        isFollowingChanging = viewModel.isFollowingChanging,
-                        onRetryDetail = { scope.launch { viewModel.loadDetail(environment) } },
-                        onFollowingChange = { following ->
-                            scope.launch {
-                                viewModel.setFollowing(environment, following).onFailure {
-                                    messages.showShortMessage(if (following) ContentStrings.followFailed(it.message) else ContentStrings.unfollowFailed(it.message))
-                                }
-                            }
-                        },
-                        onWritePin = {
-                            navigator.onNavigate(
-                                WritePin(
-                                    topicName = viewModel.detail?.name?.ifBlank { topic.name } ?: topic.name,
-                                    publishTopicId = viewModel.detail
-                                        ?.topicId
-                                        ?.toString()
-                                        .orEmpty(),
-                                ),
-                            )
-                        },
-                    )
-                    AppTabRow(
-                        titles = TopicFeedTab.entries.map { it.title },
-                        selectedIndex = viewModel.selectedTab.ordinal,
-                        onSelect = { index ->
-                            viewModel.selectTab(environment, TopicFeedTab.entries[index])
-                        },
-                        testTags = TopicFeedTab.entries.map { "topic_tab_${it.name.lowercase()}" },
-                    )
-                    if (viewModel.selectedTab == TopicFeedTab.Discussion) {
-                        AppSegmentedControl(
-                            options = TopicDiscussionSort.entries.map { it.title },
-                            selectedIndex = viewModel.discussionSort.ordinal,
-                            onSelect = { index ->
-                                viewModel.selectDiscussionSort(environment, TopicDiscussionSort.entries[index])
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            testTags = TopicDiscussionSort.entries.map {
-                                "topic_discussion_sort_${it.name.lowercase()}"
-                            },
-                        )
-                    }
-                    if (viewModel.selectedTab == TopicFeedTab.Ideas) {
-                        AppSegmentedControl(
-                            options = TopicIdeasSort.entries.map { it.title },
-                            selectedIndex = viewModel.ideasSort.ordinal,
-                            onSelect = { index ->
-                                viewModel.selectIdeasSort(environment, TopicIdeasSort.entries[index])
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            testTags = TopicIdeasSort.entries.map {
-                                "topic_ideas_sort_${it.name.lowercase()}"
-                            },
-                        )
-                    }
-                }
+        AppPullToRefreshBox(
+            isRefreshing = viewModel.isRefreshing || (viewModel.detail != null && viewModel.isDetailLoading),
+            refreshEnabled = !viewModel.isLoading && !viewModel.isDetailLoading && !viewModel.isFollowingChanging,
+            onRefresh = {
+                viewModel.refresh(environment)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { viewModel.loadDetail(environment) }
             },
-        ) { item ->
-            FeedCard(item = viewModel.localizedItem(item), modifier = Modifier.testTag("topic_feed_${item.stableKey}"))
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(bottom = AppDimens.Space24 + LocalReadingPlayerOverlayPadding.current),
+            scrollState = listState,
+        ) { listPadding ->
+            PaginatedList(
+                items = viewModel.items,
+                onLoadMore = { viewModel.loadMore(environment) },
+                isEnd = { viewModel.isEnd },
+                isLoading = { viewModel.isLoading },
+                loadError = { viewModel.errorMessage },
+                onRetry = { viewModel.retry(environment) },
+                key = FeedDisplayItem::stableKey,
+                listState = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pageTurnViewportWithGuide(pageTurnTarget),
+                contentPadding = listPadding,
+                topContent = {
+                    item {
+                        TopicHeader(
+                            detail = viewModel.detail,
+                            detailErrorMessage = viewModel.detailErrorMessage,
+                            isDetailLoading = viewModel.isDetailLoading,
+                            destination = topic,
+                            isIntroductionExpanded = isIntroductionExpanded,
+                            onIntroductionExpandedChange = { isIntroductionExpanded = it },
+                            isFollowingChanging = viewModel.isFollowingChanging,
+                            onRetryDetail = { scope.launch { viewModel.loadDetail(environment) } },
+                            onFollowingChange = { following ->
+                                scope.launch {
+                                    viewModel.setFollowing(environment, following).onFailure {
+                                        messages.showShortMessage(if (following) ContentStrings.followFailed(it.message) else ContentStrings.unfollowFailed(it.message))
+                                    }
+                                }
+                            },
+                            onWritePin = {
+                                navigator.onNavigate(
+                                    WritePin(
+                                        topicName = viewModel.detail?.name?.ifBlank { topic.name } ?: topic.name,
+                                        publishTopicId = viewModel.detail
+                                            ?.topicId
+                                            ?.toString()
+                                            .orEmpty(),
+                                    ),
+                                )
+                            },
+                        )
+                        AppTabRow(
+                            titles = TopicFeedTab.entries.map { it.title },
+                            selectedIndex = viewModel.selectedTab.ordinal,
+                            onSelect = { index ->
+                                viewModel.selectTab(environment, TopicFeedTab.entries[index])
+                            },
+                            testTags = TopicFeedTab.entries.map { "topic_tab_${it.name.lowercase()}" },
+                        )
+                        if (viewModel.selectedTab == TopicFeedTab.Discussion) {
+                            AppSegmentedControl(
+                                options = TopicDiscussionSort.entries.map { it.title },
+                                selectedIndex = viewModel.discussionSort.ordinal,
+                                onSelect = { index ->
+                                    viewModel.selectDiscussionSort(environment, TopicDiscussionSort.entries[index])
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                testTags = TopicDiscussionSort.entries.map {
+                                    "topic_discussion_sort_${it.name.lowercase()}"
+                                },
+                            )
+                        }
+                        if (viewModel.selectedTab == TopicFeedTab.Ideas) {
+                            AppSegmentedControl(
+                                options = TopicIdeasSort.entries.map { it.title },
+                                selectedIndex = viewModel.ideasSort.ordinal,
+                                onSelect = { index ->
+                                    viewModel.selectIdeasSort(environment, TopicIdeasSort.entries[index])
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                testTags = TopicIdeasSort.entries.map {
+                                    "topic_ideas_sort_${it.name.lowercase()}"
+                                },
+                            )
+                        }
+                    }
+                },
+            ) { item ->
+                FeedCard(item = viewModel.localizedItem(item), modifier = Modifier.testTag("topic_feed_${item.stableKey}"))
+            }
         }
     }
     val loadedTopic = topic.copy(name = viewModel.detail?.name ?: topic.name)
@@ -752,7 +789,7 @@ private fun TopicHeader(
             val isFollowing = detail?.isFollowing == true
             AppButton(
                 onClick = { detail?.let { onFollowingChange(!it.isFollowing) } },
-                enabled = detail != null && !isFollowingChanging,
+                enabled = detail != null && !isFollowingChanging && !isDetailLoading,
                 modifier =
                     Modifier
                         .width(IntrinsicSize.Max)

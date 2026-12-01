@@ -49,10 +49,8 @@ import androidx.compose.ui.platform.testTag
 import com.github.zly2006.zhihu.account.ZhihuAccountClient
 import com.github.zly2006.zhihu.account.parseCookieAssignments
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
-import com.github.zly2006.zhihu.i18n.AccountStrings
 import com.github.zly2006.zhihu.i18n.SettingsStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
-import com.github.zly2006.zhihu.navigation.Login
 import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppDimens
@@ -72,7 +70,7 @@ import kotlinx.coroutines.launch
 
 const val DEVELOPER_SETTINGS_BACK_BUTTON_TAG = "developerSettings/backButton"
 
-private enum class AccountTool { Verify, RefreshToken, ImportCookie, RestoreIdentity }
+private enum class AccountTool { Verify, RefreshToken, ImportCookie }
 
 private data class AccountToolResult(
     private val text: () -> String,
@@ -97,15 +95,13 @@ fun AccountToolsScreen() {
     val accounts by accountStore.accountsState.collectAsState()
     val session = accounts.session
     val verification by accountClient.verificationState.collectAsState()
-    val restoreRequired by accountClient.browserCommentRestoreRequired.collectAsState()
     val coroutineScope = rememberCoroutineScope()
     var cookieDialogOwner by remember(accountStore) { mutableStateOf<ZhihuAccountClient?>(null) }
     val showCookieDialog = cookieDialogOwner === accountClient
     var showDiagnostics by remember(accountClient) { mutableStateOf(false) }
     var toolState by remember(accountStore) { mutableStateOf(AccountToolsState(accountClient)) }
     val state = toolState.takeIf { it.owner === accountClient } ?: AccountToolsState(accountClient)
-    val canRestore = state.running == null && !verification.blocksSessionChange
-    val canRun = canRestore && !restoreRequired
+    val canRun = state.running == null && !verification.blocksSessionChange
 
     LaunchedEffect(accountClient) {
         if (accountStore.client === accountClient) {
@@ -122,7 +118,6 @@ fun AccountToolsScreen() {
     ) {
         val owner = accountClient
         if (accountStore.client !== owner || owner.verificationState.value.blocksSessionChange) return
-        if (owner.browserCommentRestoreRequired.value && tool != AccountTool.RestoreIdentity) return
         if (toolState.owner === owner && toolState.running != null) return
         toolState = (toolState.takeIf { it.owner === owner } ?: AccountToolsState(owner)).copy(running = tool)
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -181,7 +176,6 @@ fun AccountToolsScreen() {
                                     ?.urlToken
                                     ?.takeIf { it.isNotBlank() }
                                     ?.let { SettingsStrings.loggedInAs(it) } ?: SettingsStrings.loggedIn
-                            accountStore.usesBrowserSession -> SettingsStrings.browserLoginPrompt
                             else -> SettingsStrings.loginForMaintenance
                         },
                     )
@@ -192,28 +186,8 @@ fun AccountToolsScreen() {
 
         SettingItemGroup(
             title = SettingsStrings.maintenance,
-            footer = { Text(if (accountStore.usesBrowserSession) SettingsStrings.browserLoginPrivacy else SettingsStrings.cookieSecurityWarning) },
+            footer = { Text(if (accountStore.isBrowserPlatform) SettingsStrings.browserLoginPrivacy else SettingsStrings.cookieSecurityWarning) },
         ) {
-            if (restoreRequired) {
-                AccountToolRow(
-                    title = AccountStrings.webRestoreIdentity,
-                    idleSummary = AccountStrings.webRestoreIdentitySummary,
-                    runningSummary = AccountStrings.verificationConfirming,
-                    icon = Icons.Default.Sync,
-                    running = state.running == AccountTool.RestoreIdentity,
-                    result = state.results[AccountTool.RestoreIdentity],
-                    enabled = canRestore,
-                    onClick = {
-                        runTool(AccountTool.RestoreIdentity, { AccountStrings.webRestoreIdentityFailed }) { owner ->
-                            if (accountStore.restoreBrowserCommentIdentity(owner)) {
-                                AccountToolResult({ AccountStrings.webRestoreIdentitySucceeded }, failed = false)
-                            } else {
-                                AccountToolResult({ AccountStrings.webRestoreIdentityFailed }, failed = true)
-                            }
-                        }
-                    },
-                )
-            }
             AccountToolRow(
                 title = SettingsStrings.verifyLogin,
                 idleSummary = SettingsStrings.verifyLoginDescription,
@@ -227,16 +201,14 @@ fun AccountToolsScreen() {
                         if (owner.refreshAndSaveProfile() != null) {
                             AccountToolResult({ SettingsStrings.loginValid }, failed = false)
                         } else {
-                            AccountToolResult({ if (accountStore.usesBrowserSession) SettingsStrings.browserLoginUnverified else SettingsStrings.loginInvalid }, failed = true)
+                            AccountToolResult({ SettingsStrings.loginInvalid }, failed = true)
                         }
                     }
                 },
             )
             AccountToolRow(
                 title = SettingsStrings.refreshToken,
-                idleSummary = if (accountStore.usesBrowserSession) {
-                    SettingsStrings.browserNoMobileToken
-                } else if (session.login) {
+                idleSummary = if (session.login) {
                     SettingsStrings.refreshTokenDescription
                 } else {
                     SettingsStrings.refreshTokenRequiresLogin
@@ -245,7 +217,7 @@ fun AccountToolsScreen() {
                 icon = Icons.Default.Sync,
                 running = state.running == AccountTool.RefreshToken,
                 result = state.results[AccountTool.RefreshToken].takeIf { session.login },
-                enabled = !accountStore.usesBrowserSession && session.login && canRun,
+                enabled = session.login && canRun,
                 onClick = {
                     runTool(AccountTool.RefreshToken, { SettingsStrings.refreshFailed }) { owner ->
                         if (owner.refreshCredentials(force = true)) {
@@ -257,14 +229,14 @@ fun AccountToolsScreen() {
                 },
             )
             AccountToolRow(
-                title = if (accountStore.usesBrowserSession) SettingsStrings.browserManageSession else SettingsStrings.importCookie,
-                idleSummary = if (accountStore.usesBrowserSession) SettingsStrings.browserSessionCookieDescription else SettingsStrings.importCookieDescription,
+                title = SettingsStrings.importCookie,
+                idleSummary = SettingsStrings.importCookieDescription,
                 runningSummary = SettingsStrings.verifyingCookie,
                 icon = Icons.Default.Cookie,
                 running = state.running == AccountTool.ImportCookie,
                 result = state.results[AccountTool.ImportCookie],
                 enabled = canRun,
-                onClick = { if (accountStore.usesBrowserSession) navigator.onNavigate(Login) else cookieDialogOwner = accountClient },
+                onClick = { cookieDialogOwner = accountClient },
             )
         }
 

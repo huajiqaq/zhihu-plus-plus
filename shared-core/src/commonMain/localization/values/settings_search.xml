@@ -92,10 +92,6 @@
         <item>cover</item>
         <item>thumbnails</item>
     </string-array>
-    <string-array name="appearance_show_refresh_fab">
-        <item>refresh button</item>
-        <item>floating button</item>
-    </string-array>
     <string-array name="appearance_title_auto_hide">
         <item>title bar</item>
         <item>auto hide title</item>
@@ -187,6 +183,8 @@
         <item>swipe</item>
     </string-array>
     <string-array name="appearance_app_blur">
+        <item>blur effects</item>
+        <item>floating glass</item>
         <item>blur</item>
         <item>glass</item>
         <item>background</item>
@@ -214,6 +212,16 @@
         <item>Tiqian</item>
         <item>content rendering</item>
         <item>typography engine</item>
+    </string-array>
+    <string-array name="reading_math_font">
+        <item>formula font</item>
+        <item>custom math font</item>
+        <item>import font</item>
+        <item>delete font</item>
+        <item>default font</item>
+        <item>OTF</item>
+        <item>TTF</item>
+        <item>MATH</item>
     </string-array>
     <string-array name="reading_tiqian_math_font">
         <item>Lete</item>
@@ -423,11 +431,6 @@
     <string-array name="appearance_browser_toolbar_color">
         <item>browser</item>
         <item>toolbar color</item>
-    </string-array>
-    <string-array name="appearance_show_create_fab">
-        <item>publish</item>
-        <item>create</item>
-        <item>plus button</item>
     </string-array>
     <string-array name="appearance_fab_opacity">
         <item>FAB</item>

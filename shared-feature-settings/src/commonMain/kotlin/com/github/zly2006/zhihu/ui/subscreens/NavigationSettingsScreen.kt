@@ -24,9 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +58,7 @@ import com.github.zly2006.zhihu.ui.components.SettingItemGroup
 import com.github.zly2006.zhihu.ui.components.SettingItemSelect
 import com.github.zly2006.zhihu.ui.components.SettingItemWithSwitch
 import com.github.zly2006.zhihu.ui.components.SortableCheckItem
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.rememberSetting
 
@@ -105,10 +104,7 @@ fun NavigationSettingsScreen(
     val userMessages = rememberUserMessageSink()
 
     var showBottomBarItemsSheet by remember { mutableStateOf(false) }
-    val bottomBarSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val bottomBarSheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
 
     /** 选择与顺序分别存储，须同时观察外部修改。 */
     val storedBottomBarItems = rememberObservedSetting(settings, BOTTOM_BAR_ITEMS_PREFERENCE_KEY) {

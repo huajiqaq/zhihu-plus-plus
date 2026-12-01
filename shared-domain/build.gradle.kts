@@ -61,9 +61,7 @@ kotlin {
 
     targets.named<KotlinWasmJsTargetDsl>("wasmJs") {
         binaries.executable()
-        browser {
-            testTask { useKarma { useChromeHeadless() } }
-        }
+        browser()
     }
     configureAppleTargets("SharedDomain")
 
@@ -153,10 +151,6 @@ kotlin {
             implementation(npm("fflate", "0.8.3"))
             implementation(npm("onnxruntime-web", libs.versions.onnxRuntimeWeb.get()))
             implementation(npm("@noble/hashes", libs.versions.nobleHashes.get()))
-        }
-        jvmTest.dependencies {
-            implementation(libs.jb.compose.ui.test)
-            implementation(libs.jsoup)
         }
     }
 }

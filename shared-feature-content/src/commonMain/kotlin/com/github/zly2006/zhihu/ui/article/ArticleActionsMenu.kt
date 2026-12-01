@@ -17,16 +17,8 @@
 
 package com.github.zly2006.zhihu.ui.article
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -35,16 +27,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterCenterFocus
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GetApp
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,11 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
 import com.github.zly2006.zhihu.i18n.ContentStrings
+import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
 import com.github.zly2006.zhihu.navigation.LocalNavigator
@@ -76,10 +68,12 @@ import com.github.zly2006.zhihu.reading.rememberReadingPlayerController
 import com.github.zly2006.zhihu.ui.TtsState
 import com.github.zly2006.zhihu.ui.articleActionText
 import com.github.zly2006.zhihu.ui.components.AppAlertDialog
+import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.ShareAction
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.ui.components.rememberShareActionExecutor
 import com.github.zly2006.zhihu.ui.rememberArticleBrowserOpener
 import com.github.zly2006.zhihu.ui.rememberArticleSpeechToggler
@@ -88,6 +82,9 @@ import com.github.zly2006.zhihu.ui.reportUrl
 import com.github.zly2006.zhihu.util.AppLog
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,6 +95,7 @@ fun ArticleActionsMenu(
     answerQueueFallbackProvider: (suspend (limit: Int) -> List<Article>)? = null,
     showMenu: Boolean,
     onDismissRequest: () -> Unit,
+    onRefreshRequest: () -> Unit,
     onSummaryRequest: () -> Unit,
     onAigcFlagRequest: () -> Unit,
     onExportRequest: () -> Unit,
@@ -112,6 +110,8 @@ fun ArticleActionsMenu(
     val executeShareAction = rememberShareActionExecutor()
     val coroutineScope = rememberCoroutineScope()
     var showReportConfirm by remember { mutableStateOf(false) }
+    var actionPending by remember { mutableStateOf(false) }
+    var dismissNotified by remember(showMenu) { mutableStateOf(false) }
     val readingItem = ReadingQueueItem(
         contentType = when (article.type) {
             ArticleType.Answer -> ReadingContentType.Answer
@@ -130,45 +130,50 @@ fun ArticleActionsMenu(
     val readingPreferences = loadReadingPreferences(readingSettings)
     val readingPlaybackSpeed = loadReadingPlaybackSpeed(readingSettings)
     val hasReadingSession = readingPlayer?.state?.value?.hasSession == true
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val sheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
+
+    fun dismissMenu() {
+        if (!dismissNotified) {
+            dismissNotified = true
+            onDismissRequest()
+        }
+    }
+
+    fun runAction(requiresUserActivation: Boolean, action: () -> Unit) {
+        if (actionPending || dismissNotified || !showMenu || !sheetState.isVisible) return
+        actionPending = true
+        // 原生面板退出会卸载内容；保留所有者协程，路由覆盖由 hide() 取消。
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                currentCoroutineContext().ensureActive()
+                // 浏览器、分享与剪贴板必须在当前点击的用户激活内调用。
+                if (requiresUserActivation) action()
+                if (!sheetState.hide()) return@launch
+                currentCoroutineContext().ensureActive()
+                if (dismissNotified) return@launch
+                dismissMenu()
+                if (!requiresUserActivation) action()
+            } finally {
+                actionPending = false
+            }
+        }
+    }
 
     @Composable
     fun MenuActionButton(
         icon: @Composable () -> Unit,
         text: String,
         enabled: Boolean = true,
-        backgroundColor: Color = MaterialTheme.colorScheme.surfaceBright,
-        contentColor: Color = MaterialTheme.colorScheme.onSurface,
+        requiresUserActivation: Boolean = false,
         onClick: () -> Unit,
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = enabled) { onClick() },
-            shape = RoundedCornerShape(16.dp),
-            color = if (enabled) backgroundColor else backgroundColor.copy(alpha = 0.5f),
-        ) {
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.size(24.dp)) {
-                    icon()
-                }
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
-                )
-            }
-        }
+        AppDropdownMenuItem(
+            text = { Text(text) },
+            onClick = { runAction(requiresUserActivation, onClick) },
+            modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
+            leadingIcon = icon,
+            enabled = enabled && !actionPending,
+        )
     }
 
     @Composable
@@ -176,22 +181,14 @@ fun ArticleActionsMenu(
         icon: ImageVector,
         text: String,
         enabled: Boolean = true,
-        backgroundColor: Color = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+        requiresUserActivation: Boolean = false,
         onClick: () -> Unit,
     ) {
         MenuActionButton(
-            icon = {
-                AppIcon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                )
-            },
+            icon = { AppIcon(imageVector = icon, contentDescription = null) },
             text = text,
             enabled = enabled,
-            backgroundColor = backgroundColor,
-            contentColor = contentColor,
+            requiresUserActivation = requiresUserActivation,
             onClick = onClick,
         )
     }
@@ -200,6 +197,14 @@ fun ArticleActionsMenu(
     fun Content() {
         val navigator = LocalNavigator.current
         val accounts by rememberZhihuAccountStore().accountsState.collectAsState()
+        if (viewModel.httpClient != null) {
+            MenuActionButton(
+                icon = Icons.Filled.Refresh,
+                text = WidgetsStrings.refresh,
+                enabled = !viewModel.isLoading && !viewModel.isLoadingFullContent,
+                onClick = onRefreshRequest,
+            )
+        }
         if (
             article.type == ArticleType.Answer &&
             viewModel.questionId > 0 &&
@@ -211,11 +216,9 @@ fun ArticleActionsMenu(
                 icon = Icons.Filled.Edit,
                 text = ContentStrings.editAnswer,
                 onClick = {
-                    onDismissRequest()
                     navigator.onNavigate(WriteAnswer(questionId = viewModel.questionId, questionTitle = viewModel.title))
                 },
             )
-            Spacer(modifier = Modifier.height(12.dp))
         }
         MenuActionButton(
             icon = {
@@ -223,7 +226,6 @@ fun ArticleActionsMenu(
                     AppIcon(
                         Icons.AutoMirrored.Filled.VolumeOff,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     when (ttsState) {
@@ -236,7 +238,6 @@ fun ArticleActionsMenu(
                                 Icons.AutoMirrored.Filled.VolumeUp
                             },
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -254,7 +255,6 @@ fun ArticleActionsMenu(
                 ttsState !in listOf(TtsState.Error, TtsState.Uninitialized, TtsState.Initializing)
             },
             onClick = {
-                onDismissRequest()
                 if (readingPlayer != null) {
                     if (hasReadingSession) {
                         readingPlayer.stop()
@@ -327,12 +327,11 @@ fun ArticleActionsMenu(
             },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.Share,
             text = ContentStrings.share,
+            requiresUserActivation = true,
             onClick = {
-                onDismissRequest()
                 executeShareAction(
                     ShareAction.Share,
                     article,
@@ -341,42 +340,29 @@ fun ArticleActionsMenu(
             },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.Summarize,
             text = ContentStrings.summarizeContent,
-            onClick = {
-                onDismissRequest()
-                onSummaryRequest()
-            },
+            onClick = onSummaryRequest,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.Flag,
             text = ContentStrings.flagAiContent,
-            onClick = {
-                onDismissRequest()
-                onAigcFlagRequest()
-            },
+            onClick = onAigcFlagRequest,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.Report,
             text = ContentStrings.report,
-            onClick = {
-                onDismissRequest()
-                showReportConfirm = true
-            },
+            onClick = { showReportConfirm = true },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.ContentCopy,
             text = ContentStrings.copyLink,
+            requiresUserActivation = true,
             onClick = {
-                onDismissRequest()
                 executeShareAction(
                     ShareAction.CopyLink,
                     article,
@@ -385,53 +371,38 @@ fun ArticleActionsMenu(
             },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.FilterCenterFocus,
             text = ContentStrings.enterImmersive,
-            onClick = {
-                onDismissRequest()
-                onSetImmersiveDoubleTap()
-            },
+            onClick = onSetImmersiveDoubleTap,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.GetApp,
             text = ContentStrings.exportArticleFormats,
-            onClick = {
-                onDismissRequest()
-                onExportRequest()
-            },
+            onClick = onExportRequest,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Filled.Share,
             text = ContentStrings.shareMarkdownBody,
+            requiresUserActivation = true,
             onClick = {
-                onDismissRequest()
                 executeShareAction(ShareAction.DirectShare, article, viewModel.convertToMarkdown())
             },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
         MenuActionButton(
             icon = Icons.Outlined.DesktopWindows,
             text = if (platformName == "Android") ContentStrings.openOnComputer else ContentStrings.openInBrowser,
-            onClick = {
-                coroutineScope.launch {
-                    openArticleInBrowser(article)
-                    onDismissRequest()
-                }
-            },
+            requiresUserActivation = true,
+            onClick = { openArticleInBrowser(article) },
         )
-        Spacer(modifier = Modifier.height(16.dp))
     }
 
     ArticleActionsMenuHost(
         showMenu = showMenu,
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = ::dismissMenu,
         sheetState = sheetState,
         content = { Content() },
     )

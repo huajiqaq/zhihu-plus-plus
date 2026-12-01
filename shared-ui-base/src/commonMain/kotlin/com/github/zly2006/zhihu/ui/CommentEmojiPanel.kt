@@ -65,7 +65,6 @@ import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppChip
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.viewmodel.comment.CommentSticker
@@ -107,11 +106,9 @@ internal fun DefaultCommentEmojiGrid(
             items = emojis,
             key = CommentEmoji::placeholder,
         ) { emoji ->
-            AppIconButton(
+            CommentComposerAction(
                 onClick = { onEmojiClick(emoji) },
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag(COMMENT_EMOJI_ITEM_TAG_PREFIX + emoji.placeholder),
+                modifier = Modifier.testTag(COMMENT_EMOJI_ITEM_TAG_PREFIX + emoji.placeholder),
             ) {
                 Text(
                     text = remember(emoji) {
@@ -160,7 +157,7 @@ internal fun EmojiPanelChip(
                 Text(
                     text = "VIP",
                     style = if (settingSkinIsMiuix()) LocalAppSkinTokens.current.footnote2 else MaterialTheme.typography.labelSmall,
-                    color = if (selected && settingSkinIsMiuix()) LocalContentColor.current else LocalAppSkinTokens.current.primary,
+                    color = LocalContentColor.current,
                 )
             }
         } else {
@@ -336,11 +333,11 @@ private fun StickerCell(
                 Text(
                     text = "VIP",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = LocalAppSkinTokens.current.onSurface,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .background(
-                            MaterialTheme.colorScheme.primary,
+                            LocalAppSkinTokens.current.surfaceContainerHigh,
                             RoundedCornerShape(4.dp),
                         ).padding(horizontal = 3.dp, vertical = 1.dp),
                 )

@@ -27,6 +27,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.zly2006.zhihu.i18n.AccountStrings
 import com.github.zly2006.zhihu.i18n.SettingsStrings
+import com.github.zly2006.zhihu.markdown.CUSTOM_MATH_FONTS_KEY
+import com.github.zly2006.zhihu.markdown.SELECTED_MATH_FONT_KEY
 import com.github.zly2006.zhihu.notification.NotificationSettingsStore
 import com.github.zly2006.zhihu.notification.NotificationType
 import com.github.zly2006.zhihu.platform.SettingValue
@@ -65,8 +67,9 @@ private const val WEBDAV_URL_KEY = "webdav_url"
 private const val WEBDAV_USERNAME_KEY = "webdav_username"
 private const val WEBDAV_PASSWORD_KEY = "webdav_password"
 
-/** 连接信息与第三方凭据只属于本机：上传时不带出，恢复时也不让备份覆盖。 */
-private fun isLocalOnlySettingKey(key: String) = key.startsWith("webdav") || key == "githubToken"
+/** 连接凭据与本机字体副本引用不参与同步，恢复时也不覆盖。 */
+private fun isLocalOnlySettingKey(key: String) =
+    key.startsWith("webdav") || key == "githubToken" || key == CUSTOM_MATH_FONTS_KEY || key == SELECTED_MATH_FONT_KEY
 
 private val webDavJson = Json {
     prettyPrint = true

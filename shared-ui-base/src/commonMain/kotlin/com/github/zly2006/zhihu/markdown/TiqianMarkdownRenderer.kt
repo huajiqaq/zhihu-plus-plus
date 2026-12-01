@@ -40,6 +40,7 @@ expect fun PlatformTiqianMarkdown(
     lineHeightFromFontSize: Float,
     blockSpacingScale: Float,
     mathFontFamilyId: String?,
+    mathFont: CustomMathFontState,
     onLinkClick: (String) -> Unit,
     header: (@Composable () -> Unit)?,
     footer: (@Composable () -> Unit)?,

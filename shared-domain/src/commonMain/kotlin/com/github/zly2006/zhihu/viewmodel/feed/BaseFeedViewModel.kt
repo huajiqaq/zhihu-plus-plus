@@ -105,8 +105,9 @@ abstract class BaseFeedViewModel : PaginationViewModel<Feed>(typeOf<Feed>()) {
         isPullToRefresh = false
     }
 
+    /** 手动刷新只等待自己的首轮任务，不受临时预览或后续分页影响。 */
     suspend fun pullToRefresh(environment: PaginationEnvironment) {
-        if (isLoading) return
+        if (isLoading || isPullToRefresh) return
         resetForRefresh()
         isPullToRefresh = true
         val generation = pagingGeneration

@@ -42,7 +42,6 @@ import com.github.zly2006.zhihu.navigation.MainTabs
 import com.github.zly2006.zhihu.navigation.MyCollections
 import com.github.zly2006.zhihu.navigation.Notification
 import com.github.zly2006.zhihu.navigation.OnlineHistory
-import com.github.zly2006.zhihu.navigation.OnlineHistoryRoute
 import com.github.zly2006.zhihu.navigation.Search
 import com.github.zly2006.zhihu.navigation.rememberAppNavHost
 import com.github.zly2006.zhihu.notification.AppleSystemNotificationHost
@@ -51,7 +50,7 @@ import com.github.zly2006.zhihu.reading.ReadingPlayerHost
 import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
-import com.github.zly2006.zhihu.ui.components.ReadingPageTurnKeyboardHost
+import com.github.zly2006.zhihu.ui.components.AppKeyboardShortcutsHost
 import com.github.zly2006.zhihu.ui.components.ReadingPageTurnKeyboardScope
 import com.github.zly2006.zhihu.ui.components.ContinuousUsageReminderHost
 import com.github.zly2006.zhihu.ui.subscreens.SystemUpdateAutoCheck
@@ -122,7 +121,7 @@ private fun MacosMainContent(
             CompositionLocalProvider(LocalPageTurnDispatcher provides pageTurnDispatcher) {
                 Box(modifier.fillMaxSize()) {
                     ContinuousUsageReminderHost()
-                    ReadingPageTurnKeyboardHost {
+                    AppKeyboardShortcutsHost(enableRefresh = true) {
                         ZhihuMain(
                             navHost = navHost,
                             tabsState = tabsState,
@@ -152,21 +151,14 @@ private fun MacosMainContent(
     if (windowChrome == null) {
         content(Modifier)
     } else {
-        val selectedMainTabDestination = tabsState.currentDestination.takeUnless { navHost.top == OnlineHistoryRoute }
+        val selectedMainTabDestination = tabsState.currentDestination
         val navigationItems = preferenceState.selectedBottomBarItemKeys.mapNotNull { destinationName ->
             val destination = navDestinationFromName(destinationName)
             val action = {
                 accountSheetVisible = false
-                if (destination == OnlineHistory) {
-                    if (navHost.top != OnlineHistoryRoute) {
-                        tabsState.requestTab(null)
-                        navigationCoordinator.navigate(OnlineHistoryRoute)
-                    }
-                } else {
-                    tabsState.selectOrReselect(destination, navHost.top == MainTabs && destination == tabsState.currentDestination) {
-                        tabsState.requestTab(it)
-                        navigateToMainTabs(clearRouteStack = true)
-                    }
+                tabsState.selectOrReselect(destination, navHost.top == MainTabs && destination == tabsState.currentDestination) {
+                    tabsState.requestTab(it)
+                    navigateToMainTabs(clearRouteStack = true)
                 }
             }
             when (destination) {
@@ -179,7 +171,7 @@ private fun MacosMainContent(
                     AppStrings.history,
                     "clock.arrow.circlepath",
                     AppStrings.librarySection,
-                    navHost.top == OnlineHistoryRoute,
+                    OnlineHistory == selectedMainTabDestination,
                     action,
                 )
                 MyCollections -> MacosWindowNavigationItem(

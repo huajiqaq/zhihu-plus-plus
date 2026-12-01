@@ -37,13 +37,14 @@ internal fun ZhihuPrivateMessage.displayContent(
     val source = plugin?.excerpt?.takeIf(String::isNotBlank)
         ?: content.takeIf(String::isNotBlank)
         ?: return AnnotatedString(NotificationsStrings.privateUnsupported)
-    val document = Ksoup.parseBodyFragment(source)
-    val text = document.text()
+    val body = Ksoup.parseBodyFragment(source).body()
+    if (body.children().all { it.tagName() == "br" }) return AnnotatedString(body.wholeText())
+    val text = body.text()
 
     return buildAnnotatedString {
         var cursor = 0
         var anchorSearchStart = 0
-        document.select("a[href]").forEach { anchor ->
+        body.select("a[href]").forEach { anchor ->
             val linkText = anchor.text()
             val start = text.indexOf(linkText, anchorSearchStart).takeIf { it >= 0 }
                 ?: return@forEach

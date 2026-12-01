@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.SnackbarData
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,15 +39,27 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 
 internal expect object MiuixPrimitives {
     @Composable fun iconButton(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, colors: IconButtonColors, content: @Composable () -> Unit)
 
+    @Composable fun searchClearButton(onClick: () -> Unit, modifier: Modifier, contentDescription: String)
+
+    @Composable fun tooltip(label: String, above: Boolean, containerColor: Color, contentColor: Color, content: @Composable () -> Unit)
+
+    @Composable fun snackbar(data: SnackbarData, modifier: Modifier)
+
     @Composable fun dropdownMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier, offset: DpOffset, renderInRootScaffold: Boolean, content: @Composable ColumnScope.() -> Unit)
+
+    @Composable fun dropdownMenuContent(modifier: Modifier, content: @Composable ColumnScope.() -> Unit)
+
+    @Composable fun contextMenu(popupPositionProvider: PopupPositionProvider, onDismissRequest: () -> Unit, properties: PopupProperties, content: @Composable () -> Unit)
 
     @Composable fun dropdownMenuItem(text: @Composable () -> Unit, onClick: () -> Unit, modifier: Modifier, leadingIcon: (@Composable () -> Unit)?, trailingIcon: (@Composable () -> Unit)?, enabled: Boolean)
 
-    @Composable fun selectionDropdown(options: List<String>, selectedIndex: Int, summaries: List<String?>?, enabled: Boolean, expanded: Boolean, onDismissRequest: () -> Unit, onSelect: (Int) -> Unit, renderInRootScaffold: Boolean)
+    @Composable fun selectionDropdown(options: List<AppSelectionOption>, selectedIndex: Int, enabled: Boolean, expanded: Boolean, onDismissRequest: () -> Unit, onSelect: (Int) -> Unit, renderInRootScaffold: Boolean, modifier: Modifier, offset: DpOffset, anchorContent: (@Composable (Modifier) -> Unit)? = null)
 
     @Composable fun floatingActionButton(onClick: () -> Unit, modifier: Modifier, shape: Shape?, containerColor: Color?, contentColor: Color?, shadowElevation: Dp?, content: @Composable () -> Unit)
 
@@ -88,7 +101,7 @@ internal expect object MiuixPrimitives {
 
     @Composable fun alertDialog(onDismissRequest: () -> Unit, modifier: Modifier, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirmButton: @Composable () -> Unit, dismissButton: (@Composable () -> Unit)?)
 
-    @Composable fun textField(state: TextFieldState, modifier: Modifier, placeholder: String, labelText: String, enabled: Boolean, readOnly: Boolean, lineLimits: TextFieldLineLimits, keyboardOptions: KeyboardOptions, onKeyboardAction: KeyboardActionHandler?, inputTransformation: InputTransformation?, outputTransformation: OutputTransformation?, miuixCornerRadius: Dp?, miuixInsideMargin: DpSize?, leadingIcon: @Composable (() -> Unit)?, trailingIcon: @Composable (() -> Unit)?)
+    @Composable fun textField(state: TextFieldState, modifier: Modifier, placeholder: String, labelText: String, enabled: Boolean, readOnly: Boolean, lineLimits: TextFieldLineLimits, keyboardOptions: KeyboardOptions, onKeyboardAction: KeyboardActionHandler?, inputTransformation: InputTransformation?, outputTransformation: OutputTransformation?, miuixCornerRadius: Dp?, miuixInsideMargin: DpSize?, miuixFocusColor: Color?, leadingIcon: @Composable (() -> Unit)?, trailingIcon: @Composable (() -> Unit)?)
 
     @Composable fun secureTextField(state: TextFieldState, labelText: String, modifier: Modifier, placeholder: String, enabled: Boolean, textObfuscationMode: TextObfuscationMode, trailingIcon: @Composable (() -> Unit)?)
 

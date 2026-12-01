@@ -68,6 +68,8 @@ internal actual class MiuixPageTitleBarScrollState {
     actual val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {}
 
     actual fun collapse() = Unit
+
+    actual fun expand() = Unit
 }
 
 @Composable
@@ -86,6 +88,8 @@ internal actual fun MiuixPageTitleBar(
     containerColor: Color,
     multilineTitle: Boolean,
     onTitleClick: (() -> Unit)?,
+    onExpandedTitleClick: (() -> Unit)?,
+    onTitleDoubleClick: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
 ): Unit = error("Miuix page title bars are not supported by the lite variant")
 
@@ -98,6 +102,7 @@ internal actual fun MiuixCompactTopBar(
     onBack: (() -> Unit)?,
     backTag: String?,
     containerColor: Color?,
+    onTitleDoubleClick: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
 ): Unit = error("Miuix compact title bars are not supported by the lite variant")
 

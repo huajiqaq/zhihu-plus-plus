@@ -24,16 +24,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -58,7 +64,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
 import com.github.zly2006.zhihu.data.DataHolder
@@ -91,17 +99,23 @@ import com.github.zly2006.zhihu.ui.components.AnswerHorizontalOverscroll
 import com.github.zly2006.zhihu.ui.components.AnswerVerticalOverscroll
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.CollectionDialogComponent
 import com.github.zly2006.zhihu.ui.components.CommentScreenComponent
 import com.github.zly2006.zhihu.ui.components.DEFAULT_ANSWER_SWITCH_SENSITIVITY
 import com.github.zly2006.zhihu.ui.components.DraggableRefreshButton
 import com.github.zly2006.zhihu.ui.components.ExportDialogComponent
+import com.github.zly2006.zhihu.ui.components.ListNavigationButton
+import com.github.zly2006.zhihu.ui.components.PageTurnFab
+import com.github.zly2006.zhihu.ui.components.RegisterRefreshShortcut
 import com.github.zly2006.zhihu.ui.components.VerticalReadingProgressBar
 import com.github.zly2006.zhihu.ui.components.VotersSheet
+import com.github.zly2006.zhihu.ui.components.listFloatingControlsEnabled
 import com.github.zly2006.zhihu.ui.components.normalizedAnswerSwitchSensitivity
 import com.github.zly2006.zhihu.ui.components.rememberAppPageTitleBarScrollState
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
+import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.ui.subscreens.DEFAULT_PAGE_TURN_SWITCH_ANSWER
 import com.github.zly2006.zhihu.ui.subscreens.PREF_PAGE_TURN_SWITCH_ANSWER
 import com.github.zly2006.zhihu.ui.subscreens.TIQIAN_MARKDOWN_PREFERENCE_KEY
@@ -145,6 +159,7 @@ fun ArticleScreen(
 ) {
     val navigator = LocalNavigator.current
     val readingPlayerOverlayPadding = LocalReadingPlayerOverlayPadding.current
+    val isDualPaneReading = LocalIsDualPaneReading.current
     val readingPlayerOverlayOffsetState = LocalReadingPlayerOverlayOffsetState.current
     val environment = rememberPaginationEnvironment(allowGuestAccess = false)
     val accountStore = rememberZhihuAccountStore()
@@ -177,7 +192,7 @@ fun ArticleScreen(
     }
     var answerDoubleTapAction by rememberObservedSetting(settings, ANSWER_DOUBLE_TAP_ACTION_PREFERENCE_KEY) {
         AnswerDoubleTapAction.fromPreference(
-            getString(ANSWER_DOUBLE_TAP_ACTION_PREFERENCE_KEY, AnswerDoubleTapAction.Ask.preferenceValue),
+            getString(ANSWER_DOUBLE_TAP_ACTION_PREFERENCE_KEY, AnswerDoubleTapAction.None.preferenceValue),
         )
     }
     val useWebView by rememberObservedSetting(settings, ARTICLE_USE_WEBVIEW_PREFERENCE_KEY) {
@@ -256,7 +271,8 @@ fun ArticleScreen(
         answerSwitchMode = answerSwitchMode,
         readingQueueSourceId = article.readingQueueSourceId,
     )
-    val usesVerticalAnswerSwitch = article.type == ArticleType.Answer && answerSwitchMode == "vertical"
+    val isAnswer = article.type == ArticleType.Answer
+    val usesVerticalAnswerSwitch = isAnswer && answerSwitchMode == "vertical"
     val pageTurnActive = !legacyWebViewActive &&
         !showComments &&
         !showCollectionDialog &&
@@ -276,6 +292,7 @@ fun ArticleScreen(
         onPageDownAtEnd = (answerNavigationState::navigateToNext)
             .takeIf { article.type == ArticleType.Answer && pageTurnSwitchAnswer },
         titleBarScrollState = if (isImmersiveMode) null else scrollBehavior,
+        showFabInViewport = true,
     )
     val hapticFeedback = LocalHapticFeedback.current
     val readingPlayerOverlayRouteId = articleEntryId
@@ -347,15 +364,9 @@ fun ArticleScreen(
         performAnswerDoubleTapAction(answerDoubleTapAction)
     }
 
-    val answerDoubleTapModifier = if (
-        article.type == ArticleType.Answer &&
-        answerDoubleTapAction != AnswerDoubleTapAction.None
-    ) {
-        Modifier.pointerInput(answerDoubleTapAction, onVote) {
-            detectTapGestures(
-                onDoubleTap = { handleAnswerDoubleTap() },
-            )
-        }
+    val onBodyDoubleTap by rememberUpdatedState(::handleAnswerDoubleTap)
+    val answerDoubleTapModifier = if (isAnswer && !legacyWebViewActive && answerDoubleTapAction != AnswerDoubleTapAction.None) {
+        Modifier.pointerInput(Unit) { detectTapGestures(onDoubleTap = { onBodyDoubleTap() }) }
     } else {
         Modifier
     }
@@ -426,6 +437,12 @@ fun ArticleScreen(
             legacyWebViewActive = legacyWebViewActive,
             useTiqianMarkdown = useTiqianMarkdown,
             userMessages = userMessages,
+            onTitleDoubleClick = {
+                coroutineScope.launch {
+                    scrollState.scrollTo(0)
+                    scrollBehavior.expand()
+                }
+            },
             onShowComments = { showComments = true },
             onShowCollectionDialog = { showCollectionDialog = true },
             showActionsMenu = showActionsMenu,
@@ -447,24 +464,68 @@ fun ArticleScreen(
             pageTurnTarget = pageTurnTarget,
             articleBringIntoViewSpec = articleBringIntoViewSpec,
             onRememberedScrollYSyncChange = { viewModel.rememberedScrollYSync = it },
+            answerDoubleTapModifier = answerDoubleTapModifier,
             onAnswerDoubleTap = ::handleAnswerDoubleTap,
         )
     }
 
     val nav = answerNavigationState.answerNavigator
-    val progressBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
-    val progressBarBottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 96.dp
+    val canRefreshArticle = viewModel.httpClient != null && !legacyWebViewActive
+    val refreshArticleEnabled = !viewModel.isLoading && !viewModel.isLoadingFullContent
+    val refreshArticle = {
+        if (!viewModel.isLoading && !viewModel.isLoadingFullContent) viewModel.loadArticle(environment)
+    }
+    if (canRefreshArticle && !showActionsMenu) RegisterRefreshShortcut(refreshArticle)
 
+    @Composable
+    fun RefreshableContent() {
+        if (!canRefreshArticle) {
+            MainContent()
+        } else {
+            AppPullToRefreshBox(
+                isRefreshing = viewModel.isLoading && hasBody,
+                refreshEnabled = refreshArticleEnabled,
+                onRefresh = refreshArticle,
+                showRefreshButton = false,
+                registerKeyboardRefresh = false,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = if (isImmersiveMode) 0.dp else with(density) { topBarState.heightPx.toDp() }),
+            ) { MainContent() }
+        }
+    }
+    val direction = LocalLayoutDirection.current
+    val safeDrawing = WindowInsets.safeDrawing.asPaddingValues()
+    val floatingInsets = PaddingValues(
+        start = safeDrawing.calculateStartPadding(direction),
+        top = maxOf(safeDrawing.calculateTopPadding(), with(density) { topBarState.heightPx.toDp() }),
+        end = safeDrawing.calculateEndPadding(direction),
+        bottom = maxOf(safeDrawing.calculateBottomPadding(), WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) +
+            readingPlayerOverlayPadding + if (isImmersiveMode) 0.dp else with(density) { bottomBarState.visibleHeightPx.toDp() },
+    )
+    val hasNextAnswerButton = isAnswer && buttonSkipAnswer && !isImmersiveMode
+    val hasListNavigationButton = !legacyWebViewActive && !isImmersiveMode && listFloatingControlsEnabled()
+    val navigationBottomGap = if (hasNextAnswerButton) AppDimens.TouchTarget + AppDimens.Space8 else 0.dp
+    // 右侧进度条结束在默认浮钮槽上方，保留整个滑块的拖动热区。
+    val trailingControlsHeight = when {
+        hasListNavigationButton -> AppDimens.TouchTarget + navigationBottomGap
+        hasNextAnswerButton -> AppDimens.TouchTarget
+        else -> 0.dp
+    }
+    val progressBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+    val progressBarBottomPadding = maxOf(
+        WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 96.dp,
+        if (trailingControlsHeight > 0.dp) floatingInsets.calculateBottomPadding() + AppDimens.Space16 + trailingControlsHeight + AppDimens.Space8 else 0.dp,
+    )
+
+    val surface = if (settingSkinIsMiuix()) skin.surface else MaterialTheme.colorScheme.background
     Box(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentAlignment = if (LocalIsDualPaneReading.current) Alignment.TopStart else Alignment.TopCenter,
+        modifier = Modifier.fillMaxSize().background(surface),
+        contentAlignment = Alignment.TopCenter,
     ) {
         Box(
-            modifier = Modifier
-                .widthIn(max = AppDimens.ArticleReadingMaxWidth)
+            modifier = (if (isAnswer || isDualPaneReading) Modifier else Modifier.widthIn(max = AppDimens.ArticleReadingMaxWidth))
                 .fillMaxSize()
-                .testTag("article_screen_root")
-                .then(answerDoubleTapModifier),
+                .testTag("article_screen_root"),
         ) {
             if (article.type == ArticleType.Answer && answerSwitchMode == "vertical") {
                 AnswerVerticalOverscroll(
@@ -494,11 +555,23 @@ fun ArticleScreen(
                     },
                     answerSwitchSensitivity = answerSwitchSensitivity,
                 ) {
-                    MainContent()
+                    RefreshableContent()
                 }
             } else {
-                MainContent()
+                RefreshableContent()
             }
+
+            ListNavigationButton(
+                scrollState = scrollState,
+                // 详情加载也涵盖初始化，不能当作浮钮的手动刷新状态。
+                isRefreshing = false,
+                refreshEnabled = canRefreshArticle && refreshArticleEnabled,
+                showRefreshButton = canRefreshArticle,
+                onRefresh = refreshArticle,
+                modifier = Modifier.padding(floatingInsets),
+                floatingControlsEnabled = hasListNavigationButton,
+                defaultBottomGap = navigationBottomGap,
+            )
 
             VerticalReadingProgressBar(
                 scrollState = scrollState,
@@ -507,11 +580,14 @@ fun ArticleScreen(
                     .padding(
                         top = progressBarTopPadding,
                         bottom = progressBarBottomPadding,
-                        end = 2.dp,
+                        end = floatingInsets.calculateEndPadding(direction) + AppDimens.Space2,
                     ),
             )
 
-            if (article.type == ArticleType.Answer && buttonSkipAnswer && !isImmersiveMode) {
+            Box(Modifier.matchParentSize().padding(floatingInsets)) {
+                PageTurnFab(viewportTarget = pageTurnTarget)
+            }
+            if (hasNextAnswerButton) {
                 val showSkipButton = !autoHideSkipAnswerButton || !bottomBarState.isScrollingUp
                 val skipButtonAlpha by animateFloatAsState(
                     targetValue = if (showSkipButton) 1f else 0f,
@@ -532,21 +608,22 @@ fun ArticleScreen(
                         fabClickCount = 0
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxSize(),
-                ) {
+                val miuix = settingSkinIsMiuix()
+                Box(Modifier.matchParentSize().padding(floatingInsets)) {
                     DraggableRefreshButton(
                         modifier = Modifier.graphicsLayer { alpha = skipButtonAlpha },
                         onClick = { fabClickCount++ },
                         preferenceName = "buttonSkipAnswer",
-                        bottomAvoidance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + readingPlayerOverlayPadding,
+                        initiallyOnLeft = direction == LayoutDirection.Rtl,
+                        shape = if (miuix) CircleShape else null,
                     ) {
                         if (answerNavigationState.navigatingToNextAnswer) {
                             AppSpinner(size = 30.dp)
                         } else {
-                            AppIcon(Icons.Filled.SkipNext, contentDescription = ContentStrings.nextAnswer)
+                            AppIcon(
+                                if (miuix) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.SkipNext,
+                                contentDescription = ContentStrings.nextAnswer,
+                            )
                         }
                     }
                 }
@@ -570,10 +647,6 @@ fun ArticleScreen(
 
     PlatformBackHandler(enabled = isImmersiveMode) {
         isImmersiveMode = false
-    }
-
-    PlatformBackHandler(showActionsMenu) {
-        showActionsMenu = false
     }
 
     AigcFlagSheet(
@@ -605,15 +678,17 @@ fun ArticleScreen(
         commentSegments = viewModel.commentSegments,
     )
     VotersSheet(
-        show = showVoters,
+        show = showVoters && viewModel.httpClient != null,
         title = ContentStrings.answerUpvotes(viewModel.votersTotal, formatCompactCount(viewModel.votersTotal)),
         voters = viewModel.voters,
         isLoading = viewModel.votersLoading,
+        isRefreshing = viewModel.votersLoading && viewModel.lastVotersRequestWasFirst && viewModel.voters.isNotEmpty(),
         errorMessage = viewModel.votersError,
         canLoadMore = viewModel.votersNextUrl != null,
         onDismissRequest = { showVoters = false },
+        onRefresh = { viewModel.loadMoreVoters(environment, reset = true) },
         onLoadMore = { viewModel.loadMoreVoters(environment) },
-        onRetry = { viewModel.loadMoreVoters(environment, reset = viewModel.voters.isEmpty()) },
+        onRetry = { viewModel.loadMoreVoters(environment, reset = viewModel.lastVotersRequestWasFirst) },
         onNavigate = { person ->
             showVoters = false
             navigator.onNavigate(person)

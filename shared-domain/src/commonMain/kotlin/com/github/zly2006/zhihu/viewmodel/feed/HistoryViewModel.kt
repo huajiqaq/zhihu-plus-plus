@@ -20,8 +20,10 @@ package com.github.zly2006.zhihu.viewmodel.feed
 import com.github.zly2006.zhihu.data.FeedDisplayItem
 import com.github.zly2006.zhihu.data.HistoryType
 import com.github.zly2006.zhihu.data.LocalHistoryStorage
+import com.github.zly2006.zhihu.data.ZhihuPaging
 import com.github.zly2006.zhihu.data.navDestination
 import com.github.zly2006.zhihu.i18n.DomainStrings
+import com.github.zly2006.zhihu.i18n.ReadingStrings
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.navigation.Pin
@@ -29,17 +31,23 @@ import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.navigation.Topic
 import com.github.zly2006.zhihu.navigation.Video
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class HistoryViewModel : BaseFeedViewModel() {
     override val initialUrl: String get() = error("本地历史不请求网络")
-    override val isEnd: Boolean get() = true
     private val storage by lazy { LocalHistoryStorage() }
+    private var removing = false
 
     override fun refresh(environment: PaginationEnvironment) {
-        isLoading = true
-        errorText = null
+        if (!removing) super.refresh(environment)
+    }
+
+    override suspend fun fetchFeeds(environment: PaginationEnvironment) {
+        val generation = pagingGeneration
         try {
-            val entries = storage.history.map { destination ->
+            val entries = storage.read().map { destination ->
                 val type = HistoryType.from(destination)
                 val title = when (destination) {
                     is Article -> destination.title
@@ -47,12 +55,17 @@ class HistoryViewModel : BaseFeedViewModel() {
                     is Person -> destination.name
                     is Topic -> destination.name
                     is Video -> DomainStrings.videoId(destination.id)
-                    is Pin -> DomainStrings.pinId(destination.id)
+                    is Pin -> destination.authorName.takeIf(String::isNotBlank)?.let(ReadingStrings::pinByAuthor)
+                        ?: HistoryType.displayName(type)
                     else -> HistoryType.displayName(type)
                 }
                 FeedDisplayItem(
                     title = title.takeUnless { it.isBlank() || it == "loading..." } ?: HistoryType.displayName(type),
-                    summary = (destination as? Article)?.excerpt.orEmpty(),
+                    summary = when (destination) {
+                        is Article -> destination.excerpt
+                        is Pin -> destination.excerpt
+                        else -> null
+                    },
                     details = HistoryType.displayName(type),
                     authorName = when (destination) {
                         is Article -> destination.authorName
@@ -60,27 +73,39 @@ class HistoryViewModel : BaseFeedViewModel() {
                         else -> null
                     },
                     feed = null,
-                    avatarSrc = (destination as? Article)?.avatarSrc,
                     destination = destination,
                     historyType = type,
                 )
             }
+            currentCoroutineContext().ensureActive()
+            if (generation != pagingGeneration) return
             replaceDisplayItems(entries)
+            lastPaging = ZhihuPaging(isEnd = true, next = "")
+            isRefreshPending = false
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
-            errorText = { error.message ?: DomainStrings.historyReadFailed }
+            if (generation == pagingGeneration) errorText = { error.message ?: DomainStrings.historyReadFailed }
         } finally {
-            isLoading = false
+            if (generation == pagingGeneration) isLoading = false
         }
     }
 
-    fun removeItems(keys: Set<String>) {
+    suspend fun removeItems(keys: Set<String>) {
+        if (removing) return
         val destinations = displayItems.filter { it.stableKey in keys }.mapNotNullTo(linkedSetOf()) { it.navDestination }
         if (destinations.isEmpty()) return
-        storage.remove(destinations)
-        removeDisplayItems { it.stableKey in keys }
+        resetForRefresh()
+        removing = true
+        isLoading = true
+        try {
+            storage.remove(destinations)
+            removeDisplayItems { it.stableKey in keys }
+        } finally {
+            lastPaging = ZhihuPaging(isEnd = true, next = "")
+            isRefreshPending = false
+            isLoading = false
+            removing = false
+        }
     }
-
-    override suspend fun fetchFeeds(environment: PaginationEnvironment) = refresh(environment)
-
-    override fun loadMore(environment: PaginationEnvironment) = Unit
 }

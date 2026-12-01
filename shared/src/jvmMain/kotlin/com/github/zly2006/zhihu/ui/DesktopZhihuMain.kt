@@ -36,7 +36,7 @@ import com.github.zly2006.zhihu.reading.ReadingPlayerHost
 import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
-import com.github.zly2006.zhihu.ui.components.ReadingPageTurnKeyboardHost
+import com.github.zly2006.zhihu.ui.components.AppKeyboardShortcutsHost
 import com.github.zly2006.zhihu.ui.components.ReadingPageTurnKeyboardScope
 import com.github.zly2006.zhihu.ui.components.ContinuousUsageReminderHost
 import com.github.zly2006.zhihu.ui.subscreens.SystemUpdateAutoCheck
@@ -80,7 +80,7 @@ private fun DesktopMainContent() {
     ) {
         CompositionLocalProvider(LocalPageTurnDispatcher provides pageTurnDispatcher) {
             ContinuousUsageReminderHost()
-            ReadingPageTurnKeyboardHost {
+            AppKeyboardShortcutsHost(enableRefresh = true) {
                 ZhihuMain(
                     navHost = navHost,
                     tabsState = tabsState,

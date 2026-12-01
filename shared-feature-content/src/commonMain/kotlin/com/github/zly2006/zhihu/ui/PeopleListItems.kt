@@ -52,7 +52,6 @@ import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.navigation.Topic
 import com.github.zly2006.zhihu.platform.rememberWebViewUrlOpener
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
-import com.github.zly2006.zhihu.ui.components.AppCard
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AuthorBadge
@@ -280,10 +279,9 @@ internal fun PeopleListItem(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4)
             .then(itemTag?.let { Modifier.testTag(it) } ?: Modifier),
     ) {
-        AppCard(
+        FeedItemSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(actionTag?.let { Modifier.testTag(it) } ?: Modifier),
@@ -292,7 +290,7 @@ internal fun PeopleListItem(
             },
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(AppDimens.Space16),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

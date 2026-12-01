@@ -36,6 +36,12 @@ import kotlinx.coroutines.launch
 
 internal actual val hrmSelectionToolbarPopupProperties = PopupProperties(focusable = true)
 
+@Composable
+actual fun platformPrefersRefreshButton(): Boolean = true
+
+@Composable
+internal actual fun platformAllowsListFloatingControls(tabletSized: Boolean): Boolean = true
+
 actual suspend fun extractFeedKeywords(
     title: String,
     excerpt: String?,

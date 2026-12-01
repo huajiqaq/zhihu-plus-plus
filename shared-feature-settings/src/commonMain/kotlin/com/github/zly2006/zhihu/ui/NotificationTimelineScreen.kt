@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,11 +40,11 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,17 +77,22 @@ import com.github.zly2006.zhihu.notification.rememberNotificationSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppButton
-import com.github.zly2006.zhihu.ui.components.AppCompactTopBar
-import com.github.zly2006.zhihu.ui.components.AppEmptyState
+import com.github.zly2006.zhihu.ui.components.AppCard
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
 import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.AppTextField
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.ui.components.PaginatedList
-import com.github.zly2006.zhihu.ui.components.ProgressIndicatorFooter
+import com.github.zly2006.zhihu.ui.components.SettingsContent
+import com.github.zly2006.zhihu.ui.components.appGroupedPageBackground
+import com.github.zly2006.zhihu.ui.components.appPageTitleBarScroll
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
+import com.github.zly2006.zhihu.ui.components.rememberAppPageTitleBarScrollState
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
+import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.viewmodel.MobileNotificationCategory
 import com.github.zly2006.zhihu.viewmodel.NotificationTimelineViewModel
 import com.github.zly2006.zhihu.viewmodel.shouldShowNotification
@@ -117,20 +123,23 @@ fun NotificationTimelineScreen(
         NotificationTimelineViewModel(entryName)
     }
     val invitations = entryName == INVITATION_ENTRY_NAME
-    val listState = key(accountClient) { rememberLazyListState() }
+    val listState = key(accountClient, entryName) { rememberLazyListState() }
+    val titleBarScrollState = rememberAppPageTitleBarScrollState()
+    val background = appGroupedPageBackground()
     val pageTurnTarget = rememberPageTurnTarget(
         listState = listState,
         enabled = MobileNotificationCategory.entries.any { it.entryName == entryName },
     )
 
-    LaunchedEffect(entryName, accountClient, environment) {
+    LaunchedEffect(viewModel, accountClient) {
         viewModel.loadFor(environment)
     }
 
     AppScaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().appPageTitleBarScroll(titleBarScrollState),
+        containerColor = background,
         topBar = {
-            AppCompactTopBar(
+            AppPageTitleBar(
                 title = title.ifBlank {
                     if (invitations) {
                         NotificationsStrings.invitationTitle
@@ -140,19 +149,28 @@ fun NotificationTimelineScreen(
                 },
                 onBack = navigator.onNavigateBack,
                 backTag = NOTIFICATION_TIMELINE_BACK_BUTTON_TAG,
-                centered = true,
-                containerColor = MaterialTheme.colorScheme.surface,
+                scrollState = titleBarScrollState,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
             )
         },
     ) { paddingValues ->
         AppPullToRefreshBox(
-            isRefreshing = viewModel.isLoading,
+            isRefreshing = viewModel.isLoadingFirstPage,
             onRefresh = { viewModel.refresh(environment) },
-            modifier = Modifier.padding(paddingValues),
-        ) {
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(paddingValues),
+            contentPadding = notificationListPadding(paddingValues),
+            scrollState = listState,
+        ) { contentPadding ->
             PaginatedList(
-                items = viewModel.allData,
-                onLoadMore = { viewModel.loadMore(environment) },
+                contentPadding = contentPadding,
+                items = viewModel.allData.filter { it.type != "empty" && (invitations || settingsStore.shouldShowNotification(it)) },
+                canAutoLoadMore = viewModel.hasNextPage,
+                showEndOfList = false,
+                emptyTitle = viewModel.allData.firstOrNull { it.type == "empty" }?.emptyInfo?.text?.takeIf(String::isNotBlank) ?: NotificationsStrings.empty,
+                onLoadMore = { viewModel.loadNextPage(environment) },
                 isEnd = { viewModel.isEnd },
                 isLoading = { viewModel.isLoading },
                 loadError = { viewModel.errorMessage },
@@ -160,30 +178,19 @@ fun NotificationTimelineScreen(
                 listState = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pageTurnViewportWithGuide(pageTurnTarget),
-                footer = ProgressIndicatorFooter,
+                    .pageTurnViewportWithGuide(pageTurnTarget)
+                    .testTag("notification_timeline_list"),
                 key = { it.stableId },
             ) { notification ->
-                when {
-                    notification.type == "empty" -> {
-                        AppEmptyState(
-                            title = notification.emptyInfo?.text?.takeIf(String::isNotBlank) ?: NotificationsStrings.empty,
-                            icon = Icons.Outlined.Notifications,
-                            modifier = Modifier.padding(top = 32.dp),
-                        )
-                    }
-
-                    invitations -> {
+                SettingsContent {
+                    if (invitations) {
                         InvitationAnswerItem(notification)
-                    }
-
-                    settingsStore.shouldShowNotification(notification) -> {
-                        Column {
-                            NotificationItemView(notification, entryName, showUnreadBadge = settingsStore.getUnreadBadgeEnabled())
+                    } else {
+                        NotificationItemView(notification, entryName, showUnreadBadge = settingsStore.getUnreadBadgeEnabled()) {
                             if (entryName == MobileNotificationCategory.Comment.entryName) {
                                 notification.commentActionTarget?.let { target ->
                                     val enabled = !viewModel.isCommentActionPending(target.commentId)
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                         AppTextButton(NotificationsStrings.reply, { replyItem = notification }, enabled = enabled)
                                         notification.extraAction?.data?.voting?.let { liked ->
                                             AppTextButton(if (liked) NotificationsStrings.unlike else NotificationsStrings.like, {
@@ -209,7 +216,7 @@ fun NotificationTimelineScreen(
         val draft = rememberSaveable(accountClient, item.stableId, target.commentId, saver = TextFieldState.Saver) {
             TextFieldState()
         }
-        var failed by remember(item, draft.text.toString()) { mutableStateOf(false) }
+        var failure by remember(item, draft.text.toString()) { mutableStateOf<String?>(null) }
         AppAlertDialog(
             onDismissRequest = { if (!pending) replyItem = null },
             title = {
@@ -228,7 +235,7 @@ fun NotificationTimelineScreen(
                         lineLimits = TextFieldLineLimits.MultiLine(),
                         enabled = !pending,
                     )
-                    if (failed) Text(NotificationsStrings.replyFailed, color = MaterialTheme.colorScheme.error)
+                    failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
@@ -236,13 +243,14 @@ fun NotificationTimelineScreen(
                     val content = draft.text.toString()
                     scope.launch {
                         if (accountStore.client !== accountClient) return@launch
-                        val ok = viewModel.replyToComment(environment, item, content)
+                        var reason: String? = null
+                        val ok = viewModel.replyToComment(environment, item, content) { reason = it }
                         if (accountStore.client !== accountClient) return@launch
                         if (ok) {
                             replyItem = null
                             userMessages.showMessage(NotificationsStrings.replySent)
                         } else {
-                            failed = true
+                            failure = reason ?: NotificationsStrings.replyFailed
                         }
                     }
                 }, enabled = !pending && draft.text.isNotBlank())
@@ -284,12 +292,7 @@ private fun InvitationAnswerItem(notification: MobileNotificationTimelineItem) {
         ?.takeIf { it.isNotBlank() }
         ?.let { Ksoup.parse(it).text() }
         .orEmpty()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("invitation_${notification.stableId}")
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
+    FeedItemSurface(modifier = Modifier.testTag("invitation_${notification.stableId}")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (avatarUrl.isNotBlank()) {
                 AsyncImage(
@@ -350,12 +353,13 @@ private fun InvitationAnswerItem(notification: MobileNotificationTimelineItem) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Surface(
+        AppCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (question != null) Modifier.clickable { navigate(question) } else Modifier),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                .testTag("invitation_question_${notification.stableId}"),
+            onClick = question?.let { { navigate(it) } },
+            shape = if (settingSkinIsMiuix()) null else RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(Modifier.padding(14.dp)) {
                 if (rewardText.isNotBlank()) {

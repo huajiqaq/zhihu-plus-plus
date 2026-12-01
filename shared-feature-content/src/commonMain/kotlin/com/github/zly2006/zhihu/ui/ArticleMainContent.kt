@@ -23,6 +23,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,15 +31,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -47,11 +49,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,6 +98,8 @@ import com.github.zly2006.zhihu.ui.components.SegmentSelectionTarget
 import com.github.zly2006.zhihu.ui.components.SkeletonLayout
 import com.github.zly2006.zhihu.ui.components.appPageTitleBarScroll
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
+import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.usesFeedCards
 import com.github.zly2006.zhihu.util.smoothGradient
 import com.github.zly2006.zhihu.viewmodel.ArticleAnswerSwitchData
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
@@ -120,6 +128,7 @@ internal fun ArticleMainContent(
     legacyWebViewActive: Boolean,
     useTiqianMarkdown: Boolean,
     userMessages: UserMessageSink,
+    onTitleDoubleClick: () -> Unit,
     onShowComments: () -> Unit,
     onShowCollectionDialog: () -> Unit,
     showActionsMenu: Boolean,
@@ -141,23 +150,39 @@ internal fun ArticleMainContent(
     pageTurnTarget: PageTurnTarget,
     articleBringIntoViewSpec: BringIntoViewSpec,
     onRememberedScrollYSyncChange: (Boolean) -> Unit,
+    answerDoubleTapModifier: Modifier,
     onAnswerDoubleTap: () -> Unit,
 ) {
+    val density = LocalDensity.current
+    val useCards = usesFeedCards()
+    ReadingPlayerBottomBarHeightEffect {
+        if (isImmersiveMode) 0.dp else with(density) { bottomBarState.visibleHeightPx.toDp() }
+    }
     val showContentTitle = isImmersiveMode && displayTitle.isNotBlank()
+    val isAtTop by remember(scrollState) { derivedStateOf { scrollState.value == 0 } }
+    val questionId = viewModel.questionId.takeIf { it > 0 } ?: article.questionId
+    val onOpenQuestion: (() -> Unit)? = if (article.type == ArticleType.Answer && isAtTop && questionId > 0 && displayTitle.isNotBlank()) {
+        {
+            if (scrollState.value == 0) navigator.onNavigate(Question(questionId, displayTitle))
+        }
+    } else {
+        null
+    }
     AppScaffold(
         modifier = Modifier
             .fillMaxSize()
             .then(if (!isImmersiveMode) Modifier.appPageTitleBarScroll(scrollBehavior) else Modifier),
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = if (isImmersiveMode) {
             {}
         } else {
             {
                 ArticleMainTopBar(
-                    article = article,
-                    viewModel = viewModel,
                     navigator = navigator,
                     skin = skin,
                     displayTitle = displayTitle,
+                    onOpenQuestion = onOpenQuestion,
+                    onTitleDoubleClick = onTitleDoubleClick,
                     legacyWebViewActive = legacyWebViewActive,
                     contentSearch = contentSearch,
                     topBarState = topBarState,
@@ -211,52 +236,72 @@ internal fun ArticleMainContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = AppDimens.PageHorizontalPadding)
                         .verticalScroll(scrollState)
                         .padding(innerPadding)
-                        .padding(top = 4.dp),
+                        .consumeWindowInsets(innerPadding)
+                        .padding(top = AppDimens.Space4, bottom = if (isImmersiveMode) readingPlayerOverlayPadding else 0.dp),
                 ) {
-                    ArticleMainHeader(
-                        article = article,
-                        viewModel = viewModel,
-                        navigator = navigator,
-                        environment = environment,
-                        skin = skin,
-                        displayTitle = displayTitle,
-                        showContentTitle = showContentTitle,
-                    )
+                    if (showContentTitle) {
+                        ArticleContentTitle(displayTitle, skin, onOpenQuestion, onTitleDoubleClick)
+                    }
+                    if (viewModel.authorName.isNotBlank()) {
+                        ReadingAuthorSurface(useCards) {
+                            ArticleMainHeader(viewModel, navigator, environment)
+                        }
+                    }
+                    val ipInfo = viewModel.ipInfo?.takeIf { article.type == ArticleType.Answer && it.isNotBlank() }
+                    if (hasBody || ipInfo != null) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(
+                                horizontal = AppDimens.PageHorizontalPadding,
+                                vertical = AppDimens.Space4,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
+                        ) {
+                            if (ipInfo != null) {
+                                Text(
+                                    text = ContentStrings.ipLocation(ipInfo),
+                                    modifier = Modifier.testTag(ARTICLE_IP_INFO_TAG),
+                                    color = skin.onSurfaceVariantSummary,
+                                    style = skin.footnote2,
+                                )
+                            }
+                            if (hasBody) {
+                                ArticleMainLoadState(viewModel, environment, skin, hasBody, awaitingDetail)
+                                ArticleMainMetadata(
+                                    article = article,
+                                    viewModel = viewModel,
+                                    navigator = navigator,
+                                    environment = environment,
+                                    pinAnswerDate = pinAnswerDate,
+                                    onShowVoters = onShowVoters,
+                                )
+                            }
+                        }
+                    }
 
-                    ArticleMainLoadState(
-                        viewModel = viewModel,
-                        environment = environment,
-                        skin = skin,
-                        hasBody = hasBody,
-                        awaitingDetail = awaitingDetail,
-                    )
-
-                    if (hasBody) {
-                        ArticleMainMetadata(
-                            article = article,
-                            viewModel = viewModel,
-                            navigator = navigator,
-                            environment = environment,
-                            pinAnswerDate = pinAnswerDate,
-                            onShowVoters = onShowVoters,
-                        )
-                        if (legacyWebViewActive) {
-                            ArticleMainWebView(
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.PageHorizontalPadding)
+                            .padding(top = AppDimens.Space4)
+                            .then(if (hasBody) answerDoubleTapModifier else Modifier),
+                    ) {
+                        when {
+                            !hasBody -> ArticleMainLoadState(viewModel, environment, skin, hasBody, awaitingDetail)
+                            legacyWebViewActive -> ArticleMainWebView(
                                 article = article,
                                 viewModel = viewModel,
                                 skin = skin,
                                 scrollState = scrollState,
                                 pinAnswerDate = pinAnswerDate,
+                                useCards = useCards,
                                 userMessages = userMessages,
                                 onWebViewLimitsVisibilityChange = onWebViewLimitsVisibilityChange,
                                 onRememberedScrollYSyncChange = onRememberedScrollYSyncChange,
                                 onAnswerDoubleTap = onAnswerDoubleTap,
                             )
-                        } else {
-                            ArticleMainMarkdown(
+                            else -> ArticleMainMarkdown(
                                 article = article,
                                 viewModel = viewModel,
                                 environment = environment,
@@ -264,6 +309,7 @@ internal fun ArticleMainContent(
                                 skin = skin,
                                 scrollState = scrollState,
                                 pinAnswerDate = pinAnswerDate,
+                                useCards = useCards,
                                 useTiqianMarkdown = useTiqianMarkdown,
                                 markdownSearch = markdownSearch,
                                 contentSearch = contentSearch,
@@ -274,6 +320,7 @@ internal fun ArticleMainContent(
                 ArticleMainOverlays(
                     innerPadding = innerPadding,
                     pageTurnTarget = pageTurnTarget,
+                    showStatusBarScrim = article.type != ArticleType.Answer,
                 )
             }
         }
@@ -283,11 +330,11 @@ internal fun ArticleMainContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArticleMainTopBar(
-    article: Article,
-    viewModel: ArticleViewModel,
     navigator: Navigator,
     skin: AppSkinTokens,
     displayTitle: String,
+    onOpenQuestion: (() -> Unit)?,
+    onTitleDoubleClick: () -> Unit,
     legacyWebViewActive: Boolean,
     contentSearch: ArticleContentSearchState,
     topBarState: ArticleTopBarState,
@@ -295,6 +342,7 @@ private fun ArticleMainTopBar(
     onWebViewLimitsVisibilityChange: (Boolean) -> Unit,
     onActionsMenuVisibilityChange: (Boolean) -> Unit,
 ) {
+    val actionColor = if (settingSkinIsMiuix()) skin.onSurface else skin.onSurfaceVariantActions
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -315,13 +363,10 @@ private fun ArticleMainTopBar(
             onBack = navigator.onNavigateBack,
             backTag = ARTICLE_BACK_BUTTON_TAG,
             multilineTitle = true,
-            onTitleClick = if (article.type == ArticleType.Answer && viewModel.questionId > 0) {
-                { navigator.onNavigate(Question(viewModel.questionId, displayTitle)) }
-            } else {
-                null
-            },
+            onExpandedTitleClick = onOpenQuestion,
+            onTitleDoubleClick = onTitleDoubleClick,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = if (settingSkinIsMiuix()) skin.surface else MaterialTheme.colorScheme.background,
                 scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ),
             actions = {
@@ -334,26 +379,14 @@ private fun ArticleMainTopBar(
                     AppIcon(
                         Icons.Default.Search,
                         contentDescription = ContentStrings.searchContent,
-                        tint = skin.onSurfaceVariantActions,
+                        tint = actionColor,
                     )
                 }
-                if (article.type == ArticleType.Answer && viewModel.questionId > 0) {
-                    AppIconButton(
-                        onClick = { navigator.onNavigate(Question(viewModel.questionId, displayTitle)) },
-                        modifier = Modifier.testTag("article_question"),
-                    ) {
-                        AppIcon(
-                            Icons.Filled.QuestionAnswer,
-                            contentDescription = ContentStrings.viewQuestion,
-                            tint = skin.onSurfaceVariantActions,
-                        )
-                    }
-                }
-                AppIconButton(onClick = { onActionsMenuVisibilityChange(true) }) {
+                AppIconButton(onClick = { onActionsMenuVisibilityChange(true) }, modifier = Modifier.testTag("article_actions_button")) {
                     AppIcon(
                         Icons.Filled.MoreVert,
                         contentDescription = ContentStrings.moreOptions,
-                        tint = skin.onSurfaceVariantActions,
+                        tint = actionColor,
                     )
                 }
             },
@@ -444,6 +477,7 @@ private fun ArticleMainActionsMenu(
         },
         showMenu = showActionsMenu,
         onDismissRequest = { onActionsMenuVisibilityChange(false) },
+        onRefreshRequest = { viewModel.loadArticle(environment) },
         onSummaryRequest = {
             onShowSummaryDialog()
             viewModel.requestAiSummary(environment)
@@ -454,7 +488,6 @@ private fun ArticleMainActionsMenu(
         },
         onExportRequest = onShowExportDialog,
         onSetImmersiveDoubleTap = {
-            onActionsMenuVisibilityChange(false)
             onToggleImmersiveMode()
             userMessages.showMessage(ContentStrings.immersiveEntered)
         },
@@ -522,6 +555,7 @@ private fun ArticleMainWebView(
     skin: AppSkinTokens,
     scrollState: ScrollState,
     pinAnswerDate: Boolean,
+    useCards: Boolean,
     userMessages: UserMessageSink,
     onWebViewLimitsVisibilityChange: (Boolean) -> Unit,
     onRememberedScrollYSyncChange: (Boolean) -> Unit,
@@ -547,6 +581,9 @@ private fun ArticleMainWebView(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
     ) {
+        if (!pinAnswerDate || (article.type == ArticleType.Article && viewModel.ipInfo != null)) {
+            ArticleFooterDivider(useCards)
+        }
         if (!pinAnswerDate) {
             ArticleDateTexts(viewModel)
         }
@@ -570,6 +607,7 @@ private fun ArticleMainMarkdown(
     skin: AppSkinTokens,
     scrollState: ScrollState,
     pinAnswerDate: Boolean,
+    useCards: Boolean,
     useTiqianMarkdown: Boolean,
     markdownSearch: MarkdownSearchState,
     contentSearch: ArticleContentSearchState,
@@ -606,12 +644,7 @@ private fun ArticleMainMarkdown(
                     horizontalAlignment = Alignment.Start,
                 ) {
                     if (!pinAnswerDate || (article.type == ArticleType.Article && viewModel.ipInfo != null)) {
-                        HorizontalDivider(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = AppDimens.Space12),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
+                        ArticleFooterDivider(useCards)
                     }
                     if (!pinAnswerDate) {
                         ArticleDateTexts(viewModel)
@@ -639,9 +672,20 @@ private fun ArticleMainMarkdown(
 }
 
 @Composable
+private fun ArticleFooterDivider(useCards: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    HorizontalDivider(
+        modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.Space12),
+        thickness = if (useCards) AppDimens.Space4 else AppDimens.DividerThickness,
+        color = if (useCards) colors.surfaceContainerLow else colors.outlineVariant,
+    )
+}
+
+@Composable
 private fun ArticleMainOverlays(
     innerPadding: PaddingValues,
     pageTurnTarget: PageTurnTarget,
+    showStatusBarScrim: Boolean,
 ) {
     Spacer(
         modifier = Modifier
@@ -649,6 +693,7 @@ private fun ArticleMainOverlays(
             .padding(innerPadding)
             .pageTurnViewportWithGuide(pageTurnTarget),
     )
+    if (!showStatusBarScrim) return
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
     Box(

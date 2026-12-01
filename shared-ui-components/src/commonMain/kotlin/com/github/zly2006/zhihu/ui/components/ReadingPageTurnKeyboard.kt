@@ -57,10 +57,15 @@ import com.github.zly2006.zhihu.ui.LocalArticleNavHost
 
 private val LocalReadingPageTurnKeyboardAvailable = staticCompositionLocalOf<() -> Boolean> { { false } }
 
-/** 仅处理子控件未消费的阅读按键，不接管输入框或注册系统快捷键。 */
+/** 仅处理子控件未消费的应用快捷键，不接管输入框或注册系统快捷键。 */
 @Composable
-fun ReadingPageTurnKeyboardHost(content: @Composable () -> Unit) {
+fun AppKeyboardShortcutsHost(
+    enablePageTurn: Boolean = true,
+    enableRefresh: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val dispatcher = LocalPageTurnDispatcher.current
+    val refreshDispatcher = remember(enableRefresh) { if (enableRefresh) RefreshShortcutDispatcher() else null }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val keyboardVisible by rememberUpdatedState(isSoftwareKeyboardVisible())
@@ -84,21 +89,25 @@ fun ReadingPageTurnKeyboardHost(content: @Composable () -> Unit) {
     }
     val focusRequester = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
-    val canPageTurn = isAvailable() && dispatcher.hasKeyboardTarget
-    LaunchedEffect(canPageTurn, hasFocus) {
-        // 仅为完全没有 Compose 焦点的阅读窗口补兜底焦点，不从任何子控件抢焦点。
-        if (isAvailable() && dispatcher.hasKeyboardTarget && !hasFocus) focusRequester.requestFocus()
+    val canUseShortcuts = isAvailable() && ((enablePageTurn && dispatcher.hasKeyboardTarget) || refreshDispatcher?.hasTarget == true)
+    LaunchedEffect(canUseShortcuts, hasFocus) {
+        // 仅为完全没有 Compose 焦点的窗口补兜底焦点，不从任何子控件抢焦点。
+        if (canUseShortcuts && !hasFocus) focusRequester.requestFocus()
     }
     InterceptPlatformTextInput(inputInterceptor) {
-        CompositionLocalProvider(LocalReadingPageTurnKeyboardAvailable provides isAvailable) {
+        CompositionLocalProvider(
+            LocalReadingPageTurnKeyboardAvailable provides isAvailable,
+            LocalRefreshShortcutDispatcher provides refreshDispatcher,
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .onKeyEvent { event ->
-                        if (!isAvailable()) {
-                            false
-                        } else {
-                            event.pageTurnCommand()?.let(dispatcher::dispatchFromKeyboard) == true
+                        when {
+                            !isAvailable() -> false
+                            refreshDispatcher != null && event.isRefreshShortcut() -> refreshDispatcher.dispatch()
+                            enablePageTurn -> event.pageTurnCommand()?.let(dispatcher::dispatchFromKeyboard) == true
+                            else -> false
                         }
                     }
                     .focusRequester(focusRequester)

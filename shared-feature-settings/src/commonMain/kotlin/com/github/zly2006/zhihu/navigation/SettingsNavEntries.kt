@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import com.github.zly2006.zhihu.account.LoginScreen
 import com.github.zly2006.zhihu.i18n.NotificationsStrings
 import com.github.zly2006.zhihu.ui.BlocklistSettingsScreen
-import com.github.zly2006.zhihu.ui.LegacyLocalHistoryScreen
+import com.github.zly2006.zhihu.ui.LocalHistoryContent
 import com.github.zly2006.zhihu.ui.NotificationScreen
 import com.github.zly2006.zhihu.ui.NotificationSettingsScreen
 import com.github.zly2006.zhihu.ui.NotificationTimelineScreen
@@ -63,18 +63,19 @@ fun AppNavEntryBuilder.loginEntry(
     }
 }
 
-fun AppNavEntryBuilder.historyEntries(
+fun AppNavEntryBuilder.historyEntry(
     currentDestination: NavDestination?,
     swipeBack: NavSwipeDirection,
 ) {
-    entry<History>(swipeDismiss = swipeBack) {
-        LegacyLocalHistoryScreen()
-    }
-    entry<OnlineHistoryRoute>(swipeDismiss = swipeBack) {
-        OnlineHistoryScreen(
-            onBack = LocalNavigator.current.onNavigateBack,
-            isActive = currentDestination == OnlineHistoryRoute,
-        )
+    entry<HistoryRoute>(swipeDismiss = swipeBack) { route ->
+        if (route.local) {
+            LocalHistoryContent()
+        } else {
+            OnlineHistoryScreen(
+                onBack = LocalNavigator.current.onNavigateBack,
+                isActive = currentDestination == route,
+            )
+        }
     }
 }
 

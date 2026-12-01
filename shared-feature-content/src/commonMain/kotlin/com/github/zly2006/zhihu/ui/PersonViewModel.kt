@@ -64,6 +64,7 @@ class PeopleAnswersViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Answer>(
         typeOf<DataHolder.Answer>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     var sortBy by mutableStateOf("voteups")
         private set
@@ -93,6 +94,7 @@ class PeopleArticlesViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Article>(
         typeOf<DataHolder.Article>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     var sortBy by mutableStateOf("created")
         private set
@@ -122,6 +124,7 @@ class PeopleFollowersViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.People>(
         typeOf<DataHolder.People>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     /** Web followers 接口存在签名限制；粉丝列表使用移动端接口。 */
     override val initialUrl: String
@@ -135,6 +138,7 @@ class PeopleFollowingViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.People>(
         typeOf<DataHolder.People>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/followees"
@@ -147,6 +151,7 @@ class PeopleCollectionsViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Collection>(
         typeOf<DataHolder.Collection>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/favlists"
@@ -159,6 +164,7 @@ class PeopleQuestionsViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Question>(
         typeOf<DataHolder.Question>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/questions"
@@ -171,6 +177,7 @@ class PeoplePinsViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Pin>(
         typeOf<DataHolder.Pin>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/v2/pins/${person.userTokenOrId}/moments"
@@ -183,6 +190,7 @@ class PeopleColumnContributionsViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Column>(
         typeOf<DataHolder.Column>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/column-contributions"
@@ -198,6 +206,7 @@ class PeopleFollowingCollectionsViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Collection>(
         typeOf<DataHolder.Collection>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/following-favlists"
@@ -236,6 +245,7 @@ class PeopleFollowingQuestionsViewModel(
     val person: Person,
 ) : PaginationViewModel<FollowedQuestion>(
         typeOf<FollowedQuestion>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/following-questions"
@@ -248,6 +258,7 @@ class PeopleFollowingTopicsViewModel(
     val person: Person,
 ) : PaginationViewModel<FollowedTopic>(
         typeOf<FollowedTopic>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/following-topic-contributions"
@@ -260,6 +271,7 @@ class PeopleFollowingColumnsViewModel(
     val person: Person,
 ) : PaginationViewModel<DataHolder.Column>(
         typeOf<DataHolder.Column>(),
+        retainPagingOnRefreshFailure = true,
     ) {
     override val initialUrl: String
         get() = "https://www.zhihu.com/api/v4/members/${person.userTokenOrId}/following-columns"

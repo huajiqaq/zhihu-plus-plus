@@ -102,7 +102,7 @@ internal fun ArticleContentSearchPanel(state: ArticleContentSearchState) {
                     enabled = state.matchCount > 0,
                     modifier = Modifier.testTag("article_search_previous"),
                 ) {
-                    AppIcon(Icons.Default.KeyboardArrowUp, contentDescription = ContentStrings.previousMatch, tint = skin.onSurfaceVariantActions)
+                    AppIcon(Icons.Default.KeyboardArrowUp, contentDescription = ContentStrings.previousMatch)
                 }
                 AppIconButton(
                     onClick = {
@@ -113,7 +113,7 @@ internal fun ArticleContentSearchPanel(state: ArticleContentSearchState) {
                     enabled = state.matchCount > 0,
                     modifier = Modifier.testTag("article_search_next"),
                 ) {
-                    AppIcon(Icons.Default.KeyboardArrowDown, contentDescription = ContentStrings.nextMatch, tint = skin.onSurfaceVariantActions)
+                    AppIcon(Icons.Default.KeyboardArrowDown, contentDescription = ContentStrings.nextMatch)
                 }
                 AppIconButton(
                     onClick = {
@@ -123,7 +123,7 @@ internal fun ArticleContentSearchPanel(state: ArticleContentSearchState) {
                     },
                     modifier = Modifier.testTag("article_search_close"),
                 ) {
-                    AppIcon(Icons.Default.Close, contentDescription = ContentStrings.closeSearch, tint = skin.onSurfaceVariantActions)
+                    AppIcon(Icons.Default.Close, contentDescription = ContentStrings.closeSearch)
                 }
             }
             val status = when {

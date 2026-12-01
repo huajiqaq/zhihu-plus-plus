@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.github.zly2006.zhihu.account.createDirectHttpClient
+import com.github.zly2006.zhihu.data.ZhihuJson
 import com.github.zly2006.zhihu.i18n.FeedStrings
 import com.github.zly2006.zhihu.navigation.Account
 import com.github.zly2006.zhihu.navigation.Navigator
@@ -42,6 +44,8 @@ import com.github.zly2006.zhihu.theme.miuixThemeAvailable
 import com.github.zly2006.zhihu.ui.subscreens.SystemUpdateState
 import com.github.zly2006.zhihu.util.AppLog
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -84,23 +88,30 @@ internal fun HomeAnnouncementLoadEffects(
         }
     }
 
-    LaunchedEffect(lifecycleOwner, paginationEnvironment, versionName) {
+    LaunchedEffect(lifecycleOwner, onlineNotificationRepository, versionName) {
         if (versionName != null) {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (true) {
-                    try {
-                        onlineNotifications = onlineNotificationRepository
-                            .load(
-                                versionName = versionName,
-                                httpClient = paginationEnvironment.httpClient(),
-                            ).associateBy { it.uuid }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        AppLog.e("HomeScreen", "Failed to load online notifications", e)
+            val httpClient = createDirectHttpClient {
+                install(ContentNegotiation) { json(ZhihuJson.json) }
+            }
+            try {
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        try {
+                            onlineNotifications = onlineNotificationRepository
+                                .load(
+                                    versionName = versionName,
+                                    httpClient = httpClient,
+                                ).associateBy { it.uuid }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLog.e("HomeScreen", "Failed to load online notifications", e)
+                        }
+                        delay(HOME_NOTIFICATION_REFRESH_INTERVAL_MILLIS)
                     }
-                    delay(HOME_NOTIFICATION_REFRESH_INTERVAL_MILLIS)
                 }
+            } finally {
+                httpClient.close()
             }
         }
     }

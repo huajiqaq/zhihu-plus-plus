@@ -17,8 +17,8 @@ kotlinxSerializationJson = "1.13.0"
 kotlinxDatetime = "0.8.0"
 kotlinxIo = "0.9.3"
 ktor = "3.6.2"
-huarangmeng-latex = "1.6.3"
-huarangmeng-markdown = "1.7.1"
+huarangmeng-latex = "1.8.1"
+huarangmeng-markdown = "1.8.0"
 coil = "3.6.3"
 jetbrainsLifecycle = "2.11.0"
 androidxLifecycle = "2.11.1"
@@ -43,10 +43,8 @@ onnxruntime = "1.32.0"
 onnxRuntimeJvm = "1.23.2"
 onnxRuntimeWeb = "1.31.1"
 nobleHashes = "2.4.0"
-junit = "4.13.2"
 androidxTestJunit = "1.3.0"
 androidxTestRunner = "1.7.0"
-espresso = "3.7.0"
 hanlp = "portable-1.8.6"
 tiqian = "0.1.0-SNAPSHOT"
 tiqianMath = "0.1.0-SNAPSHOT"
@@ -65,8 +63,6 @@ compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = 
 compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 jb-compose-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
 jb-compose-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
 jb-compose-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }
@@ -129,10 +125,8 @@ androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version
 androidx-media = { group = "androidx.media", name = "media", version.ref = "media" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 onnxruntime-jvm = { group = "com.microsoft.onnxruntime", name = "onnxruntime", version.ref = "onnxRuntimeJvm" }
-junit4 = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
-androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
 hanlp = { group = "com.hankcs", name = "hanlp", version.ref = "hanlp" }
 tiqian-markdown-compose = { group = "org.tiqian", name = "markdown-compose", version.ref = "tiqianMarkdown" }
 tiqian-math-font-stix = { group = "org.tiqian", name = "math-font-stix", version.ref = "tiqianMath" }

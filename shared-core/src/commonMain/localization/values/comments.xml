@@ -16,7 +16,6 @@
     <string name="no_comments">No comments yet</string>
     <string name="no_replies">No replies yet</string>
     <string name="view_pin">View thought</string>
-    <string name="forward_full_text">Read more</string>
     <string name="forward_image">Repost image %1$d</string>
     <plurals name="forward_all_comments">
         <item quantity="one">View %1$d comment</item>

@@ -56,7 +56,6 @@ import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.Parameters
@@ -73,8 +72,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 enum class MobileNotificationCategory(
     val entryName: String,
@@ -116,6 +113,10 @@ abstract class NotificationPaginationViewModel<T : Any>(
     dataType: KType,
 ) : PaginationViewModel<T>(dataType) {
     private var accountClient: HttpClient? = null
+    private var requestingFirstPage by mutableStateOf(false)
+
+    /** 列表提交后还可能等待已读回执或会话资料；同一任务不能中途变成追加指示。 */
+    val isLoadingFirstPage: Boolean get() = isLoading && requestingFirstPage
 
     protected fun useAccount(environment: MobileHomeFeedEnvironment): HttpClient {
         val client = environment.mobileHomeFeedHttpClient()
@@ -174,6 +175,7 @@ abstract class NotificationPaginationViewModel<T : Any>(
 
     override fun loadMore(environment: PaginationEnvironment) {
         useAccount(environment)
+        if (!isLoading) requestingFirstPage = lastPaging == null
         super.loadMore(environment)
     }
 
@@ -182,10 +184,17 @@ abstract class NotificationPaginationViewModel<T : Any>(
         super.refresh(environment)
     }
 
-    fun loadFor(environment: PaginationEnvironment) {
-        val changed = accountClient !== environment.mobileHomeFeedHttpClient()
+    /** 空页也有游标；恢复页面不能因列表为空重新启动正在进行的首屏。 */
+    fun loadFor(environment: PaginationEnvironment, refreshOnResume: Boolean = false) {
         useAccount(environment)
-        if (changed || allData.isEmpty()) refresh(environment)
+        if (!isLoadingFirstPage && (refreshOnResume || (lastPaging == null && errorText == null))) {
+            refresh(environment)
+        }
+    }
+
+    fun loadNextPage(environment: PaginationEnvironment) {
+        useAccount(environment)
+        if (hasNextPage && errorText == null) loadMore(environment)
     }
 }
 
@@ -242,27 +251,14 @@ class NotificationViewModel :
                 }
             }
 
-            val pageData = page.data
-                .filter { it.type != "empty" }
-                .distinctBy { it.stableId }
-            if (isRefreshPending) {
-                val refreshedIds = pageData.mapTo(mutableSetOf()) { it.stableId }
-                val retainedTail = allData.filter { it.stableId !in refreshedIds }
-                allData.clear()
-                allData.addAll(pageData)
-                allData.addAll(retainedTail)
-                debugData.clear()
-                debugData.addAll(rawData)
-                isRefreshPending = false
-            } else {
-                val existingIds = allData.mapTo(mutableSetOf()) { it.stableId }
-                commitPage(
-                    environment,
-                    pageData.filter { existingIds.add(it.stableId) },
-                    rawData,
-                )
-            }
-            lastPaging = page.paging ?: ZhihuPaging(isEnd = true, next = "")
+            val ids = if (isRefreshPending) mutableSetOf() else allData.mapTo(mutableSetOf()) { it.stableId }
+            val pageData = page.data.filter { it.type != "empty" && ids.add(it.stableId) }
+            commitPage(
+                environment,
+                if (isRefreshPending) pageData + allData.filterNot { it.stableId in ids } else pageData,
+                rawData,
+                page.paging ?: ZhihuPaging(isEnd = true, next = ""),
+            )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (generation == pagingGeneration && isCurrentAccount(environment, client)) {
@@ -331,6 +327,7 @@ class NotificationTimelineViewModel(
     private suspend fun performCommentAction(
         environment: NotificationEnvironment,
         item: MobileNotificationTimelineItem,
+        onFailure: (Exception) -> Unit = {},
         action: suspend (HttpClient, CommentHolder) -> Boolean,
     ): Boolean {
         val target = item.commentActionTarget ?: return false
@@ -347,21 +344,23 @@ class NotificationTimelineViewModel(
             action(client, target) && isCurrentAccount(environment, client)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (isCurrentAccount(environment, client)) onFailure(error)
             false
         } finally {
             if (isCurrentAccount(environment, client)) pendingCommentActions.remove(target.commentId)
         }
     }
 
-    suspend fun replyToComment(environment: NotificationEnvironment, item: MobileNotificationTimelineItem, text: String): Boolean {
+    suspend fun replyToComment(environment: NotificationEnvironment, item: MobileNotificationTimelineItem, text: String, onFailure: (String) -> Unit): Boolean {
         if (text.isBlank()) return false
-        return performCommentAction(environment, item) { _, target ->
+        return performCommentAction(environment, item, onFailure = { onFailure(sendFailureText(it)()) }) { _, target ->
             val response = environment.post(target.article.submitCommentUrl) {
                 contentType(ContentType.Application.Json)
                 setBody(target.article.buildSubmitCommentBody(text, target.commentId))
             }
-            response.status.isSuccess() && ZhihuJson.decodeJson<DataHolder.Comment>(response.body<JsonObject>()).id.isNotBlank()
+            response.confirmedSend(DataHolder.Comment.serializer())
+            true
         }
     }
 
@@ -505,19 +504,6 @@ class PrivateMessageViewModel(
         isSending = true
         errorText = null
         return try {
-            val owner = environment.accountClient
-            if (owner?.accountStore?.usesBrowserSession == true) {
-                val body = owner.sendBrowserMessage(peerId, content)
-                currentCoroutineContext().ensureActive()
-                if (!isCurrentAccount(environment, client)) return false
-                val message = ZhihuJson.decodeJson<ZhihuPrivateMessage>(ZhihuJson.json.parseToJsonElement(body))
-                if (message.id.isBlank()) throw DisplayFailure { DomainStrings.messageUnconfirmed }
-                if (allData.none { it.stableId == message.stableId }) {
-                    allData.add(0, message)
-                    pendingSentIds.add(message.stableId)
-                }
-                return true
-            }
             val encryptedBody = run {
                 val form = Parameters
                     .build {
@@ -540,41 +526,18 @@ class PrivateMessageViewModel(
             }
             currentCoroutineContext().ensureActive()
             if (!isCurrentAccount(environment, client)) return false
-            if (!response.status.isSuccess()) {
-                val responseText = response.bodyAsText()
-                currentCoroutineContext().ensureActive()
-                if (!isCurrentAccount(environment, client)) return false
-                val serverMessage = runCatching {
-                    ZhihuJson.json
-                        .parseToJsonElement(responseText)
-                        .jsonObject["error"]
-                        ?.jsonObject
-                        ?.get("message")
-                        ?.jsonPrimitive
-                        ?.content
-                }.getOrNull()
-                val status = response.status.value
-                errorText = { serverMessage ?: DomainStrings.messageSendStatus(status) }
-                AppLog.e("PrivateMessageViewModel", "Failed to send private message: ${response.status}, $errorMessage")
-                false
-            } else {
-                val message = ZhihuJson.decodeJson<ZhihuPrivateMessage>(
-                    ZhihuJson.json.parseToJsonElement(response.bodyAsText()),
-                )
-                currentCoroutineContext().ensureActive()
-                if (!isCurrentAccount(environment, client)) return false
-                if (message.id.isBlank()) throw DisplayFailure { DomainStrings.messageUnconfirmed }
-                if (allData.none { it.stableId == message.stableId }) {
-                    allData.add(0, message)
-                    pendingSentIds.add(message.stableId)
-                }
-                true
+            val message = response.confirmedSend(ZhihuPrivateMessage.serializer())
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentAccount(environment, client)) return false
+            if (allData.none { it.stableId == message.stableId }) {
+                allData.add(0, message)
+                pendingSentIds.add(message.stableId)
             }
+            true
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (!isCurrentAccount(environment, client)) return false
-            AppLog.e("PrivateMessageViewModel", "Failed to send private message", e)
-            errorText = { e.message ?: DomainStrings.messageSendFailed }
+            errorText = sendFailureText(e)
             false
         } finally {
             if (isCurrentAccount(environment, client)) isSending = false

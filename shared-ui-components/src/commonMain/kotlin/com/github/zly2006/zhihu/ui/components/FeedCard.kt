@@ -17,26 +17,37 @@
 
 package com.github.zly2006.zhihu.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -48,7 +59,10 @@ import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.Feed
 import com.github.zly2006.zhihu.data.FeedDisplayItem
 import com.github.zly2006.zhihu.data.navDestination
+import com.github.zly2006.zhihu.data.plainSearchText
 import com.github.zly2006.zhihu.data.target
+import com.github.zly2006.zhihu.i18n.DomainStrings
+import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.navigation.NavDestination
@@ -60,9 +74,14 @@ import com.github.zly2006.zhihu.ui.LocalSelectedContentDestination
 import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.subscreens.FEED_CARD_STYLE_PREFERENCE_KEY
 import io.ktor.util.PlatformUtils
+import kotlinx.coroutines.flow.first
 
 const val FEED_CARD_PREVIEW_TAG = "feed_card_preview"
+const val FEED_CARD_PREVIEW_CLOSE_TAG = "feed_card_preview_close"
 const val FEED_CARD_PREVIEW_OPEN_TAG = "feed_card_preview_open"
+
+/** 实际承载内容的底色；透明分割线条目继承列表提供的背景。 */
+val LocalFeedItemSurfaceColor = compositionLocalOf { Color.Unspecified }
 
 /**
  * 两套皮肤共用完整标题、摘要和作者层级；卡片与分割线外观均支持长按预览列表内容。
@@ -79,6 +98,11 @@ fun FeedCard(
     showSourceLabel: Boolean = false,
     titleTrailingContent: (@Composable () -> Unit)? = null,
     cardBody: (@Composable (showImages: Boolean, moreMenu: @Composable () -> Unit) -> Unit)? = null,
+    prominentMetadata: (@Composable () -> Unit)? = null,
+    showMoreMenu: Boolean = true,
+    /** 卡片点击执行原地操作（例如批量选择）时，用实际命令代替「查看内容」。 */
+    previewActionLabel: String? = null,
+    previewActionEnabled: Boolean = true,
     /**
      * 默认点击行为：优先跳转到信息流条目的详情页；如果只能识别为外链则打开外链，否则提示暂不支持。
      */
@@ -91,6 +115,17 @@ fun FeedCard(
     val selectedDestination = LocalSelectedContentDestination.current
     var showMenu by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
+    var restoreCardFocus by remember { mutableStateOf(false) }
+    val cardFocus = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(showPreview, window) {
+        if (!showPreview && restoreCardFocus) {
+            snapshotFlow { window.isWindowFocused }.first { it }
+            withFrameNanos { }
+            cardFocus.requestFocus()
+            restoreCardFocus = false
+        }
+    }
     val imageContext = LocalPlatformContext.current
     val thumbnailModel = remember(imageContext, thumbnailUrl) {
         thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
@@ -126,81 +161,116 @@ fun FeedCard(
             }
         }
     }
+    val moreMenu: @Composable () -> Unit = {
+        if (showMoreMenu) FeedCardMenuBox(item, showMenu, { showMenu = it }, menuItems)
+    }
     val cardContent: @Composable () -> Unit = {
         if (cardBody != null && !item.isFiltered) {
-            cardBody(showFeedThumbnail) {
-                FeedCardMenuBox(item, showMenu, { showMenu = it }, menuItems)
-            }
+            cardBody(showFeedThumbnail, moreMenu)
         } else {
             FeedCardContent(
                 item = item,
                 showFeedThumbnail = showFeedThumbnail,
                 thumbnailModel = thumbnailModel,
                 pinImages = pinImages,
-                showMenu = showMenu,
-                onShowMenuChange = { showMenu = it },
-                menuItems = menuItems,
+                moreMenu = moreMenu,
                 showSourceLabel = showSourceLabel,
                 titleTrailingContent = titleTrailingContent,
+                prominentMetadata = prominentMetadata,
             )
         }
     }
     if (showPreview) {
-        val coverUrl = thumbnailUrl ?: pinImages.firstOrNull()?.let { it.thumbnail.ifBlank { it.url } }
+        val pinCover = pinImages.firstOrNull()?.let { it.thumbnail.ifBlank { it.url } }?.takeIf(String::isNotBlank)
+        val cover = thumbnailUrl?.takeIf(String::isNotBlank) ?: pinCover
         FeedCardPreviewDialog(
-            onDismissRequest = { showPreview = false },
+            item = item,
+            coverUrl = cover,
+            coverDescription = if (pinCover != null && cover == pinCover) WidgetsStrings.pinImagePosition(1, pinImages.size) else null,
+            actionLabel = previewActionLabel ?: ReaderStrings.viewContent,
+            actionEnabled = previewActionEnabled,
+            onDismissRequest = {
+                restoreCardFocus = true
+                showPreview = false
+            },
             onOpen = {
+                restoreCardFocus = previewActionLabel != null
                 showPreview = false
                 performClick(item)
             },
-        ) {
-            Column(
-                Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                FeedCardPreviewBody(item = item, coverUrl = coverUrl)
-            }
-        }
+        )
     }
 
+    val cardLabel = item.feed.plainSearchText(item.title).takeIf(String::isNotBlank)
+        ?: item.summary?.let { item.feed.plainSearchText(it) }?.takeIf(String::isNotBlank)
+        ?: item.feed.plainSearchText(item.displayDetails).takeIf(String::isNotBlank)
+        ?: DomainStrings.untitled
     FeedItemSurface(
-        modifier = modifier.semantics { selected = isSelected },
+        modifier = modifier
+            .focusRequester(cardFocus)
+            .semantics {
+                contentDescription = cardLabel
+                selected = isSelected
+            },
         horizontalPadding = horizontalPadding,
         onClick = { performClick(item) },
+        onClickLabel = previewActionLabel ?: ReaderStrings.viewContent,
+        // combinedClickable 也将聚焦后的长按确认键交给同一预览动作。
         onLongClick = { showPreview = true },
+        onLongClickLabel = WidgetsStrings.previewContent,
         content = cardContent,
     )
+}
+
+@Composable
+fun usesFeedCards(): Boolean {
+    val settings = rememberSettingsStore()
+    val cards by rememberObservedSetting(settings, FEED_CARD_STYLE_PREFERENCE_KEY) {
+        getString(FEED_CARD_STYLE_PREFERENCE_KEY, "card") != "divider"
+    }
+    return cards
 }
 
 /** 统一列表条目的外观与内外间距。 */
 @Composable
 fun FeedItemSurface(
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = Dp.Unspecified,
     onLongClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
+    containerTint: Color = Color.Transparent,
     content: @Composable () -> Unit,
 ) {
-    val settings = rememberSettingsStore()
-    val feedCardStyle by rememberObservedSetting(settings, FEED_CARD_STYLE_PREFERENCE_KEY) {
-        getString(FEED_CARD_STYLE_PREFERENCE_KEY, "card")
-    }
+    val cards = usesFeedCards()
     val isMiuix = settingSkinIsMiuix()
     val resolvedHorizontalPadding = if (horizontalPadding == Dp.Unspecified) {
         if (isMiuix) AppDimens.FeedCardHorizontalPaddingMiuix else AppDimens.FeedCardHorizontalPaddingM3e
     } else {
         horizontalPadding
     }
-    if (feedCardStyle == "divider") {
+    val outline = if (cards) CardDefaults.shape else RectangleShape
+    val clickModifier = if ((onClick != null || onLongClick != null) && (!cards || !isMiuix)) {
+        Modifier.clip(outline).combinedClickable(
+            interactionSource = null,
+            indication = contentClickFeedback(outline),
+            role = Role.Button,
+            onClickLabel = onClickLabel,
+            onLongClickLabel = onLongClickLabel,
+            onClick = { onClick?.invoke() },
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier
+    }
+    if (!cards) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RectangleShape)
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                ),
+                .background(containerTint)
+                .then(clickModifier),
         ) {
             Column(
                 Modifier
@@ -232,26 +302,19 @@ fun FeedItemSurface(
                 ),
             onClick = onClick,
             onLongClick = onLongClick,
+            onClickLabel = onClickLabel,
+            onLongClickLabel = onLongClickLabel,
+            containerTint = containerTint,
             content = content,
         )
         return
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = CardDefaults.shape,
-        elevation = CardDefaults.cardElevation(defaultElevation = AppDimens.ElevationNone),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = resolvedHorizontalPadding,
-                vertical = AppDimens.FeedCardVerticalSpacingM3e,
-            ).clip(CardDefaults.shape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
-    ) {
+    val containerColor = containerTint.compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
+    val colors = CardDefaults.cardColors(containerColor = containerColor)
+    val elevation = CardDefaults.cardElevation(defaultElevation = AppDimens.ElevationNone)
+    val cardModifier = modifier.fillMaxWidth().padding(horizontal = resolvedHorizontalPadding, vertical = AppDimens.FeedCardVerticalSpacingM3e)
+    val cardBody: @Composable ColumnScope.() -> Unit = {
         Column(
             Modifier.padding(
                 start = AppDimens.FeedCardContentHorizontalPadding,
@@ -260,7 +323,10 @@ fun FeedItemSurface(
                 bottom = AppDimens.FeedCardContentBottomPadding,
             ),
         ) {
-            content()
+            CompositionLocalProvider(LocalFeedItemSurfaceColor provides containerColor) {
+                content()
+            }
         }
     }
+    Card(modifier = cardModifier.then(clickModifier), colors = colors, elevation = elevation, content = cardBody)
 }

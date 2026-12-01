@@ -22,6 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 @Composable
+internal actual fun MiuixAppBadge(label: String?, modifier: Modifier): Unit = error("Miuix badges are not supported by the lite variant")
+
+@Composable
 internal actual fun MiuixAppBadgedBox(
     label: String?,
     modifier: Modifier,

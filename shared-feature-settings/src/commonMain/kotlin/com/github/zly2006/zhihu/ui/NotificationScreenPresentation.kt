@@ -17,7 +17,10 @@
 
 package com.github.zly2006.zhihu.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -25,8 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,21 +43,26 @@ import com.github.zly2006.zhihu.navigation.Notification
 import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppDimens
-import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.contentClickable
 
 @Composable
-internal fun notificationHorizontalPadding() = if (settingSkinIsMiuix()) {
-    AppDimens.PageHorizontalPadding
-} else {
-    AppDimens.PageHeaderM3eHorizontalPadding
+internal fun notificationListPadding(insets: PaddingValues): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(
+        start = insets.calculateStartPadding(direction),
+        top = insets.calculateTopPadding() + AppDimens.Space16,
+        end = insets.calculateEndPadding(direction),
+        bottom = insets.calculateBottomPadding() + AppDimens.Space16 + LocalReadingPlayerOverlayPadding.current,
+    )
 }
 
-internal fun Modifier.openNotificationTarget(destination: NavDestination?, navigate: (NavDestination) -> Unit, label: String): Modifier =
+@Composable
+internal fun Modifier.openNotificationTarget(destination: NavDestination?, navigate: (NavDestination) -> Unit, label: String, shape: Shape = RoundedCornerShape(AppDimens.SmallCornerRadius)): Modifier =
     if (destination == null) {
         this
     } else {
         // 将最小热区留在本区域内，避免旁边已删除的内容被判为点击另一目标。
-        clickable(role = Role.Button, onClickLabel = label) { navigate(destination) }.minimumInteractiveComponentSize()
+        contentClickable(onClickLabel = label, shape = shape) { navigate(destination) }.minimumInteractiveComponentSize()
     }
 
 @Composable

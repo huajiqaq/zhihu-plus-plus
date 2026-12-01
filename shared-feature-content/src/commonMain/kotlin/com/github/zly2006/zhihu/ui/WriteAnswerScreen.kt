@@ -26,10 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +77,7 @@ import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.RichEditorState
 import com.github.zly2006.zhihu.ui.components.WriteContentPreviewSheet
 import com.github.zly2006.zhihu.ui.components.isRichEditorSupported
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.ui.components.replaceSelection
 import com.github.zly2006.zhihu.util.json
 import com.github.zly2006.zhihu.util.raiseForStatus
@@ -113,7 +111,7 @@ const val WRITE_ANSWER_FAB_PREVIEW_TAG = "WriteAnswerFabPreview"
 const val WRITE_ANSWER_FAB_IMAGE_TAG = "WriteAnswerFabImage"
 const val WRITE_ANSWER_FAB_SAVE_TAG = "WriteAnswerFabSave"
 
-@OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.FlowPreview::class)
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
 fun WriteAnswerScreen(
     destination: WriteAnswer,
@@ -166,14 +164,8 @@ fun WriteAnswerScreen(
     var errorDialogMessage by remember(accountClient) { mutableStateOf<String?>(null) }
     var showSettingsSheet by remember(accountClient) { mutableStateOf(false) }
     var showPreviewSheet by remember(accountClient) { mutableStateOf(false) }
-    val settingsSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    val previewSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val settingsSheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
+    val previewSheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
     var isPreviewLoading by remember(accountClient) { mutableStateOf(false) }
     var previewHtml by remember(accountClient) { mutableStateOf<String?>(null) }
     var previewMarkdown by remember(accountClient) { mutableStateOf<String?>(null) }
@@ -199,7 +191,7 @@ fun WriteAnswerScreen(
         if (cached != null) return cached
         if (account.client !== accountClient) throw kotlinx.coroutines.CancellationException("账号已切换")
         val element = accountClient.withAuthenticatedClient { client, cookies ->
-            check(if (account.usesBrowserSession) accountClient.load().login else !cookies["d_c0"].isNullOrBlank()) { ContentStrings.existingAnswerLoginRequired }
+            check(!cookies["d_c0"].isNullOrBlank()) { ContentStrings.existingAnswerLoginRequired }
             accountClient
                 .get("https://api.zhihu.com/questions/${destination.questionId}") {
                     url.parameters["include"] = "relationship,relationship.my_answer"
@@ -281,9 +273,8 @@ fun WriteAnswerScreen(
                 val answerId = ensureAnswerId()
                 val client = accountClient.httpClient()
                 val cookies = accountClient.load().cookies
-                val browserSession = account.usesBrowserSession
                 val xsrf = cookies["_xsrf"]
-                check(browserSession && accountClient.load().login || xsrf != null) { ContentStrings.answerDraftXsrfMissing }
+                check(xsrf != null) { ContentStrings.answerDraftXsrfMissing }
                 client
                     .post("https://www.zhihu.com/api/v4/questions/${destination.questionId}/draft") {
                         contentType(ContentType.Application.Json)
@@ -291,7 +282,7 @@ fun WriteAnswerScreen(
                             HttpHeaders.Referrer,
                             "https://www.zhihu.com/question/${destination.questionId}/answer/${answerId ?: ""}",
                         )
-                        xsrf?.let { header("x-xsrftoken", it) }
+                        header("x-xsrftoken", xsrf)
                         val draftBody = ZhihuJson.json.encodeToJsonElement(
                             PatchDraftRequest.serializer(),
                             PatchDraftRequest(content = html, settings = PatchDraftSettings(tableOfContentsEnabled = snapshot.second)),
@@ -307,7 +298,7 @@ fun WriteAnswerScreen(
                                 ),
                             ),
                         )
-                        if (!account.usesBrowserSession) signZhihuFetchRequest(cookies)
+                        signZhihuFetchRequest(cookies)
                     }.raiseForStatus()
                 currentCoroutineContext().ensureActive()
                 if (account.client !== accountClient) throw kotlinx.coroutines.CancellationException("账号已切换")
@@ -315,7 +306,7 @@ fun WriteAnswerScreen(
                     val response = client
                         .post("https://www.zhihu.com/api/v4/content/publish") {
                             contentType(ContentType.Application.Json)
-                            xsrf?.let { header("x-xsrftoken", it) }
+                            header("x-xsrftoken", xsrf)
                             setBody(
                                 PublishAnswerRequest(
                                     data = PublishAnswerData(
@@ -333,7 +324,7 @@ fun WriteAnswerScreen(
                                     ),
                                 ),
                             )
-                            if (!account.usesBrowserSession) signZhihuFetchRequest(cookies)
+                            signZhihuFetchRequest(cookies)
                         }.raiseForStatus()
                         .json<DataHolder.ContentPublishResponse>()
                     if (response.message != "success") {

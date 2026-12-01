@@ -17,7 +17,13 @@
 
 package com.github.zly2006.zhihu.platform
 
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
+/** Android 的无宿主页面仍可使用系统消息。 */
+val LocalWindowUserMessagesOrNull = staticCompositionLocalOf<UserMessageSink?> { null }
+
 /** 消息能力由当前窗口提供，平台实现只读取，不拥有界面或窗口生命周期。 */
-val LocalWindowUserMessages = staticCompositionLocalOf<UserMessageSink> { error("当前窗口未安装消息宿主") }
+val LocalWindowUserMessages = compositionLocalWithComputedDefaultOf {
+    checkNotNull(LocalWindowUserMessagesOrNull.currentValue) { "当前窗口未安装消息宿主" }
+}

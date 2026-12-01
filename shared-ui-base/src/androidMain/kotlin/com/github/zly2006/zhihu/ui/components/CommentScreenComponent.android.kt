@@ -20,3 +20,5 @@ package com.github.zly2006.zhihu.ui.components
 import androidx.compose.ui.window.DialogProperties
 
 internal actual val commentDialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+
+internal actual fun prefersCommentComposerSheet(): Boolean = true

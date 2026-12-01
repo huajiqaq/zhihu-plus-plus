@@ -19,17 +19,22 @@ package com.github.zly2006.zhihu.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -43,8 +48,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.github.zly2006.zhihu.data.VoteUpState
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.platform.UserMessageSink
@@ -56,6 +65,7 @@ import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppIconToggleButton
 import com.github.zly2006.zhihu.ui.components.AppTextButton
+import com.github.zly2006.zhihu.ui.components.AppTooltip
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.util.formatCompactCount
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
@@ -63,6 +73,84 @@ import org.jetbrains.compose.resources.painterResource
 import zhihu.uicomponents.generated.resources.Res
 import zhihu.uicomponents.generated.resources.ic_vote_down_24dp
 import zhihu.uicomponents.generated.resources.ic_vote_up_24dp
+
+/** 回答与想法共用两个计数动作和浮栏布局；只有实际支持的附加动作才进同一行。 */
+@Composable
+internal fun ContentActionDock(
+    tag: String,
+    reactionTag: String,
+    reactionCount: Int,
+    reactionSelected: Boolean,
+    reactionEnabled: Boolean,
+    reactionLabel: String,
+    reactionStateDescription: String,
+    onReaction: () -> Unit,
+    commentsTag: String,
+    commentCount: Int,
+    onComments: () -> Unit,
+    reactionPending: Boolean = false,
+    playerPadding: Dp = 0.dp,
+    aboveDock: @Composable ColumnScope.() -> Unit = {},
+    moreActions: @Composable (Color) -> Unit = {},
+) {
+    val tokens = LocalAppSkinTokens.current
+    val actionColor = if (settingSkinIsMiuix()) tokens.onSurface else tokens.onSurfaceVariantSummary
+    val countButton = Modifier.widthIn(min = AppDimens.TouchTarget).height(AppDimens.TouchTarget)
+    val buttonPadding = PaddingValues(horizontal = AppDimens.Space8)
+    Column(
+        modifier = Modifier
+            .padding(bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + AppDimens.Space16 + playerPadding)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = AppDimens.PageHorizontalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        aboveDock()
+        AppFloatingToolbar(modifier = Modifier.testTag(tag)) {
+            AppTooltip(reactionLabel, above = true) {
+                AppButton(
+                    onClick = onReaction,
+                    enabled = reactionEnabled,
+                    modifier = countButton.testTag(reactionTag).semantics {
+                        selected = reactionSelected
+                        stateDescription = reactionStateDescription
+                        onClick(label = reactionLabel, action = null)
+                    },
+                    containerColor = if (reactionSelected) tokens.primary else Color.Transparent,
+                    contentColor = if (reactionSelected) tokens.onPrimary else actionColor,
+                    contentPadding = buttonPadding,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_vote_up_24dp),
+                        contentDescription = reactionLabel,
+                        modifier = Modifier.size(AppDimens.IconSizeMedium),
+                    )
+                    Spacer(Modifier.width(AppDimens.Space4))
+                    Text(
+                        if (reactionPending) ContentStrings.submittingEllipsis else formatCompactCount(reactionCount),
+                        style = tokens.footnote1,
+                        maxLines = 1,
+                    )
+                }
+            }
+            AppTextButton(
+                onClick = onComments,
+                modifier = countButton.testTag(commentsTag),
+                contentColor = actionColor,
+                contentPadding = buttonPadding,
+            ) {
+                AppIcon(
+                    Icons.AutoMirrored.Filled.Comment,
+                    contentDescription = ContentStrings.comments,
+                    modifier = Modifier.size(AppDimens.IconSizeMedium),
+                )
+                Spacer(Modifier.width(AppDimens.Space4))
+                Text(formatCompactCount(commentCount), style = tokens.footnote1, maxLines = 1)
+            }
+            moreActions(actionColor)
+        }
+    }
+}
 
 @Composable
 internal fun ArticleActionBar(
@@ -73,91 +161,56 @@ internal fun ArticleActionBar(
     onShowCollectionDialog: () -> Unit,
 ) {
     val tokens = LocalAppSkinTokens.current
-    val actionContentColor = if (settingSkinIsMiuix()) tokens.onSurface else tokens.onSurfaceVariantSummary
     val ttsState = rememberArticleTtsState()
     val toggleArticleSpeech = rememberArticleSpeechToggler()
-    Column(
-        modifier = Modifier
-            .padding(bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + AppDimens.Space16)
-            .fillMaxWidth()
-            .padding(horizontal = AppDimens.PageHorizontalPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        AnimatedVisibility(
-            visible = ttsState.isSpeaking,
-            modifier = Modifier.align(Alignment.End).padding(bottom = AppDimens.Space8),
-        ) {
-            AppFloatingToolbar {
-                AppIconButton(
-                    onClick = {
-                        toggleArticleSpeech("", "")
-                        userMessages.showMessage(ContentStrings.readingStopped)
-                    },
-                    enabled = ttsState !in listOf(TtsState.Error, TtsState.Uninitialized, TtsState.Initializing),
-                    modifier = Modifier.size(AppDimens.TouchTarget).testTag("article_stop_tts"),
-                ) {
-                    AppIcon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = ContentStrings.stopReading)
+    val upvoted = viewModel.voteUpState == VoteUpState.Up
+    ContentActionDock(
+        tag = "article_action_dock",
+        reactionTag = "article_vote_up",
+        reactionCount = viewModel.voteUpCount,
+        reactionSelected = upvoted,
+        reactionEnabled = onVote != null,
+        reactionLabel = if (onVote == null) ContentStrings.upvoteReadOnly else ContentStrings.upvote,
+        reactionStateDescription = if (upvoted) ContentStrings.upvoted else ContentStrings.notUpvoted,
+        onReaction = { onVote?.invoke(if (viewModel.voteUpState == VoteUpState.Up) VoteUpState.Neutral else VoteUpState.Up) },
+        commentsTag = "article_comments",
+        commentCount = viewModel.commentCount,
+        onComments = onShowComments,
+        aboveDock = {
+            AnimatedVisibility(
+                visible = ttsState.isSpeaking,
+                modifier = Modifier.align(Alignment.End).padding(bottom = AppDimens.Space8),
+            ) {
+                AppFloatingToolbar {
+                    AppIconButton(
+                        onClick = {
+                            toggleArticleSpeech("", "")
+                            userMessages.showMessage(ContentStrings.readingStopped)
+                        },
+                        enabled = ttsState !in listOf(TtsState.Error, TtsState.Uninitialized, TtsState.Initializing),
+                        modifier = Modifier.size(AppDimens.TouchTarget).testTag("article_stop_tts"),
+                    ) {
+                        AppIcon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = ContentStrings.stopReading)
+                    }
                 }
             }
-        }
-        AppFloatingToolbar(modifier = Modifier.testTag("article_action_dock")) {
-            AppButton(
-                enabled = onVote != null,
-                onClick = {
-                    onVote?.invoke(if (viewModel.voteUpState == VoteUpState.Up) VoteUpState.Neutral else VoteUpState.Up)
-                },
-                modifier = Modifier
-                    .widthIn(min = AppDimens.TouchTarget)
-                    .height(AppDimens.TouchTarget)
-                    .testTag("article_vote_up")
-                    .semantics {
-                        stateDescription = if (viewModel.voteUpState == VoteUpState.Up) ContentStrings.upvoted else ContentStrings.notUpvoted
-                    },
-                containerColor = if (viewModel.voteUpState == VoteUpState.Up) tokens.primary else Color.Transparent,
-                contentColor = if (viewModel.voteUpState == VoteUpState.Up) tokens.onPrimary else actionContentColor,
-                contentPadding = PaddingValues(horizontal = AppDimens.Space8),
-            ) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_vote_up_24dp),
-                    contentDescription = if (onVote == null) ContentStrings.upvoteReadOnly else ContentStrings.upvote,
-                    modifier = Modifier.size(AppDimens.IconSizeMedium),
-                )
-                Spacer(Modifier.width(AppDimens.Space4))
-                Text(formatCompactCount(viewModel.voteUpCount), style = tokens.footnote1, maxLines = 1)
-            }
-            AppTextButton(
-                onClick = onShowComments,
-                modifier = Modifier
-                    .widthIn(min = AppDimens.TouchTarget)
-                    .height(AppDimens.TouchTarget)
-                    .testTag("article_comments"),
-                contentColor = actionContentColor,
-                contentPadding = PaddingValues(horizontal = AppDimens.Space8),
-            ) {
-                AppIcon(
-                    Icons.AutoMirrored.Filled.Comment,
-                    contentDescription = ContentStrings.comments,
-                    modifier = Modifier.size(AppDimens.IconSizeMedium),
-                )
-                Spacer(Modifier.width(AppDimens.Space4))
-                Text(formatCompactCount(viewModel.commentCount), style = tokens.footnote1, maxLines = 1)
-            }
+        },
+        moreActions = { actionContentColor ->
             AppIconButton(
                 onClick = onShowCollectionDialog,
                 modifier = Modifier
                     .size(AppDimens.TouchTarget)
                     .testTag("article_collection")
                     .semantics {
+                        selected = viewModel.isFavorited
                         stateDescription = if (viewModel.isFavorited) ContentStrings.saved else ContentStrings.notSaved
                     },
-                colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = if (viewModel.isFavorited) tokens.primary else actionContentColor,
-                ),
             ) {
                 AppIcon(
                     if (viewModel.isFavorited) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                     contentDescription = ContentStrings.manageCollections,
                     modifier = Modifier.size(AppDimens.IconSizeMedium),
+                    tint = if (viewModel.isFavorited) tokens.primary else actionContentColor,
                 )
             }
             AppIconToggleButton(
@@ -184,6 +237,6 @@ internal fun ArticleActionBar(
                     modifier = Modifier.size(AppDimens.IconSizeMedium),
                 )
             }
-        }
-    }
+        },
+    )
 }

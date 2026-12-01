@@ -56,29 +56,30 @@ internal suspend fun exportWebArticlePdf(content: DataHolder.Content, includeApp
         const t = (zh, en) => runtime.text(language, zh, en);
         const previousFocus = document.activeElement;
         const dialog = document.createElement('dialog');
-        dialog.style.cssText = 'max-width:min(38rem,calc(100vw - 48px));max-height:80vh;overflow:auto;padding:24px;border:1px solid GrayText;border-radius:16px;color-scheme:light dark;background:Canvas;color:CanvasText;font:16px/1.6 system-ui,sans-serif';
+        dialog.className = 'zhihu-dialog';
         const heading = document.createElement('h2');
+        heading.className = 'zhihu-dialog-title';
         heading.textContent = t('打印／另存为 PDF', 'Print / Save as PDF');
-        heading.style.cssText = 'margin:0 0 12px;font-size:22px';
         const status = document.createElement('p');
+        status.className = 'zhihu-dialog-status';
         status.setAttribute('role', 'status');
         status.setAttribute('aria-live', 'polite');
-        status.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
         const explanation = document.createElement('p');
+        explanation.className = 'zhihu-dialog-body';
         explanation.textContent = t(
             '使用浏览器打印界面，在支持时选择“另存为 PDF”。正文保持文字排版，不会转成整页截图。应用不能判断最终是否保存或取消，也不能读取或直接分享另存后的文件。',
             'Use the browser print interface and choose Save as PDF where available. Body text is not turned into a page screenshot. The app cannot tell whether saving was completed or cancelled, or read or directly share the saved file.'
         );
         const controls = document.createElement('div');
-        controls.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px';
+        controls.className = 'zhihu-dialog-actions';
         const button = label => {
             const element = document.createElement('button');
             element.type = 'button'; element.textContent = label;
-            element.style.cssText = 'font:inherit;padding:8px 16px;cursor:pointer';
             controls.appendChild(element); return element;
         };
         const print = button(t('打印／另存为 PDF', 'Print / Save as PDF'));
         const complete = button(t('返回应用', 'Return to app'));
+        print.className = complete.className = 'zhihu-dialog-primary';
         const close = button(t('取消', 'Cancel'));
         print.disabled = true;
         complete.hidden = true;

@@ -42,6 +42,16 @@ fun ZhihuTheme(
     val preferences = snapshot ?: rememberThemeSnapshot(requireNotNull(settings)).value
     var styleOverride by remember(preferences) { mutableStateOf<ThemeStyle?>(null) }
     val theme = preferences.resolve(currentSystemInDarkTheme(), styleOverride, platformDynamicThemeSeedColor())
+    PlatformSystemBarEffect(theme.isDarkTheme)
+    CompositionLocalProvider(LocalAppThemeOverride provides { styleOverride = it }) {
+        AppThemeContent(theme, content)
+    }
+}
+
+/** 为内容子树提供完整主题，不订阅设置或更改宿主系统栏。 */
+@Composable
+fun AppThemeContent(theme: AppTheme, content: @Composable () -> Unit) {
+    val preferences = theme.snapshot
     val useDynamicColor = preferences.useDynamicColor
     val customBackgroundColor = theme.backgroundColor
     val darkTheme = theme.isDarkTheme
@@ -61,8 +71,6 @@ fun ZhihuTheme(
         enabled = amoledTheme && darkTheme,
     )
 
-    PlatformSystemBarEffect(darkTheme)
-
     ThemeSkinHost(
         darkTheme = darkTheme,
         useMiuixSkin = themeStyle == ThemeStyle.MIUIX,
@@ -72,7 +80,6 @@ fun ZhihuTheme(
     ) { colorScheme, typography, skinTokens ->
         CompositionLocalProvider(
             LocalAppTheme provides theme,
-            LocalAppThemeOverride provides { styleOverride = it },
             LocalAppSkinTokens provides skinTokens,
             LocalMiuixStyle provides preferences.miuixStyle,
         ) {

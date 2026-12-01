@@ -23,12 +23,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.platform.SettingsStore
 import com.github.zly2006.zhihu.reading.ReadingPlayerController
@@ -44,6 +46,7 @@ internal class ZhihuMainReadingPlayerUiState(
     var isExpandedByUser by mutableStateOf(false)
     var heightPx by mutableIntStateOf(0)
     val overlayOffsetState = ReadingPlayerOverlayOffsetState()
+    val bottomBarHeightReaders = mutableStateMapOf<String, () -> Dp>()
     var previousItemKey by mutableStateOf(initialItemKey)
 }
 
@@ -97,10 +100,11 @@ internal fun ZhihuMainReadingPlayerEffects(
     }
 }
 
-/** 播放条和收起后的悬浮按钮；摆放位置由调用方的 [modifier] 决定。 */
+/** 展开条由 [modifier] 摆放；紧凑条只在未保存位置时避让当前底栏。 */
 @Composable
 internal fun ZhihuMainReadingPlayerBar(
     modifier: Modifier,
+    compactBottomBarHeight: Dp,
     ui: ZhihuMainReadingPlayerUiState,
     readingPlayer: ReadingPlayerController,
     readingPlayerState: ReadingPlayerState,
@@ -110,6 +114,7 @@ internal fun ZhihuMainReadingPlayerBar(
 ) {
     ZhihuMainReadingPlayerOverlay(
         modifier = modifier,
+        compactBottomBarHeight = compactBottomBarHeight,
         isReadingPlayerExpanded = isExpanded,
         readingPlayerState = readingPlayerState,
         onPrevious = readingPlayer::playPrevious,

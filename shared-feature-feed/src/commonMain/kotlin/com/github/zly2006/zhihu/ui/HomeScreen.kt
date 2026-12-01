@@ -17,12 +17,13 @@
 
 package com.github.zly2006.zhihu.ui
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CopyAll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -36,10 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.alpha
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,12 +65,15 @@ import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.theme.NEW_UI_NOTICE_PREFERENCE_KEY
 import com.github.zly2006.zhihu.ui.components.AppDialog
 import com.github.zly2006.zhihu.ui.components.AppDimens
+import com.github.zly2006.zhihu.ui.components.AppFloatingActionButton
+import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.BlockByKeywordsDialog
+import com.github.zly2006.zhihu.ui.components.DraggableFabColumn
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockConfirmDialog
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockRequest
+import com.github.zly2006.zhihu.ui.components.platformPrefersRefreshButton
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
-import com.github.zly2006.zhihu.ui.subscreens.APP_BLUR_PREFERENCE_KEY
 import com.github.zly2006.zhihu.ui.subscreens.DEFAULT_FAB_OPACITY
 import com.github.zly2006.zhihu.ui.subscreens.PREF_FAB_OPACITY
 import com.github.zly2006.zhihu.ui.subscreens.SystemUpdateState
@@ -103,16 +104,6 @@ import kotlinx.serialization.json.Json
 const val HOME_TOP_ACTIONS_TAG = "home_top_actions"
 
 const val HOME_SEARCH_BUTTON_TAG = "home_search_button"
-
-const val HOME_CREATE_FAB_TAG = "home_create_fab"
-
-const val HOME_CREATE_MENU_TAG = "home_create_menu"
-
-const val HOME_WRITE_QUESTION_BUTTON_TAG = "home_write_question_button"
-
-const val HOME_WRITE_ANSWER_BUTTON_TAG = "home_write_answer_button"
-
-const val HOME_WRITE_PIN_BUTTON_TAG = "home_write_pin_button"
 
 const val HOME_ACCOUNT_BUTTON_TAG = "home_account_button"
 
@@ -166,7 +157,7 @@ fun HomeScreen(
     val pageBackground = if (settingSkinIsMiuix()) skin.surface else MaterialTheme.colorScheme.background
     val homeState: HomeScreenState = viewModel { HomeScreenState() }
     val account = rememberAccountSettingsAccountState().value
-    val browserSession = accountStore.usesBrowserSession
+    val isBrowserPlatform = accountStore.isBrowserPlatform
 
     /** 关注豁免属于当前账号；所有平台的内存卡片和启动缓存均按身份分区。 */
     val feedOwner = remember(account.login, account.id) {
@@ -179,31 +170,11 @@ fun HomeScreen(
     val userMessages = rememberUserMessageSink()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val showRefreshFab = settings.getBoolean("showRefreshFab", true)
-    val showCreateFab by rememberObservedSetting(settings, "showCreateFab") {
-        getBoolean("showCreateFab", true)
-    }
     val autoRefreshOnStartup = settings.getBoolean(AUTO_REFRESH_HOME_ON_STARTUP_PREFERENCE_KEY, true)
     val showUnreadBadge = notificationSettings.getUnreadBadgeEnabled()
     var showAccountBottomSheet by remember { mutableStateOf(false) }
-    var showCreateMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(showCreateFab) {
-        if (!showCreateFab) showCreateMenu = false
-    }
-    val appBlurEnabled by rememberObservedSetting(settings, APP_BLUR_PREFERENCE_KEY) {
-        getBoolean(APP_BLUR_PREFERENCE_KEY, true)
-    }
-    val createMenuBlurRadius by animateDpAsState(
-        targetValue = if (showCreateMenu && appBlurEnabled) {
-            AppDimens.Space8
-        } else {
-            AppDimens.ElevationNone
-        },
-        animationSpec = tween(durationMillis = 200),
-        label = "createMenuBlurRadius",
-    )
 
-    val missingNativeCookie = account.login && !browserSession && !account.hasRequiredCookie
+    val missingRequiredCookie = account.login && !account.hasRequiredCookie
     val currentRecommendationMode = if (!account.login) {
         RecommendationMode.WEB
     } else {
@@ -215,7 +186,7 @@ fun HomeScreen(
         appPrivateTextFile(homeFeedStartupCacheFileName(currentRecommendationMode, feedOwner))
     }
 
-    if (missingNativeCookie) {
+    if (missingRequiredCookie) {
         AppDialog(
             onDismissRequest = {},
             title = FeedStrings.cookieIncomplete,
@@ -234,10 +205,6 @@ fun HomeScreen(
         else -> viewModel(key = "home-${currentRecommendationMode.key}:$feedOwner") { HomeFeedViewModel(currentRecommendationMode) }
     }
     val remoteHistory = viewModel.remoteHistory
-    var refreshingFromFab by remember(viewModel) { mutableStateOf(false) }
-    LaunchedEffect(viewModel, viewModel.isLoading) {
-        if (!viewModel.isLoading) refreshingFromFab = false
-    }
     val localHomeViewModel = viewModel as? LocalHomeFeedViewModel
     val readingQueueSourceId = "home:${currentRecommendationMode.name}"
     RegisterReadingQueueSource(
@@ -256,9 +223,6 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
 
-    /** 顶部未滚动时隐藏悬浮按钮，避免遮挡公告操作。 */
-    val shouldShowFeedFabs = viewModel.displayItems.isNotEmpty() &&
-        (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
     var cachedScrollToTopTrigger by remember { mutableIntStateOf(scrollToTopTrigger) }
     LaunchedEffect(scrollToTopTrigger) {
         when (
@@ -346,7 +310,7 @@ fun HomeScreen(
         if (!isActive) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (account.login &&
-                !missingNativeCookie &&
+                !missingRequiredCookie &&
                 settings.getBoolean("enableContentFilter", true) &&
                 !settings.getBoolean("reverseBlock", false)
             ) {
@@ -367,7 +331,7 @@ fun HomeScreen(
                         val serialized = withContext(Dispatchers.Default) {
                             runCatching { startupCacheFile.read() }
                         }.getOrElse {
-                            if (browserSession) userMessages.showShortMessage(FeedStrings.cacheReadFailed)
+                            if (isBrowserPlatform) userMessages.showShortMessage(FeedStrings.cacheReadFailed)
                             null
                         }
                         if (generation != viewModel.pageGeneration || paginationEnvironment.httpClient() !== client || viewModel.isLoading) return@run
@@ -423,7 +387,7 @@ fun HomeScreen(
                 withContext(Dispatchers.Default) {
                     runCatching { startupCacheFile.write(serialized) }
                 }.onFailure {
-                    if (browserSession) userMessages.showShortMessage(FeedStrings.cacheSaveFailed)
+                    if (isBrowserPlatform) userMessages.showShortMessage(FeedStrings.cacheSaveFailed)
                 }
             }
         }
@@ -472,10 +436,9 @@ fun HomeScreen(
         listState = listState,
         enabled = isActive &&
             !showAccountBottomSheet &&
-            !showCreateMenu &&
             feedAuthorBlockRequest == null &&
             !showBlockByKeywordsDialog &&
-            !missingNativeCookie,
+            !missingRequiredCookie,
     )
 
     val transactions = buildHomeTransactions(
@@ -488,42 +451,9 @@ fun HomeScreen(
         navigator = navigator,
     )
 
-    val density = LocalDensity.current
-    var homeBounds by remember { mutableStateOf<Rect?>(null) }
-    var createFabBounds by remember { mutableStateOf<Rect?>(null) }
-    var feedListBounds by remember { mutableStateOf<Rect?>(null) }
-    val transactionsExpanded = homeState.transactionsExpanded && transactions.isNotEmpty()
-    val createFabVisible = showCreateFab
-    val utilityFabsVisible = showRefreshFab &&
-        !transactionsExpanded &&
-        (shouldShowFeedFabs || refreshingFromFab) &&
-        !showCreateMenu
-    var utilityFabBounds by remember(utilityFabsVisible) { mutableStateOf<Rect?>(null) }
-    val utilityBottomAvoidance = homeScreenUtilityBottomAvoidance(
-        density = density,
-        homeBounds = homeBounds,
-        createFabBounds = createFabBounds,
-        createFabVisible = createFabVisible,
-        innerPadding = innerPadding,
-        readingPlayerOverlayPadding = readingPlayerOverlayPadding,
-    )
-
-    val feedBottomPadding = homeScreenFeedBottomPadding(
-        density = density,
-        feedListBounds = feedListBounds,
-        utilityFabBounds = utilityFabBounds,
-        utilityFabsVisible = utilityFabsVisible,
-        innerPadding = innerPadding,
-        readingPlayerOverlayPadding = readingPlayerOverlayPadding,
-    )
-    Box(
-        modifier = Modifier.fillMaxSize().onGloballyPositioned {
-            val bounds = it.boundsInRoot()
-            if (homeBounds != bounds) homeBounds = bounds
-        },
-    ) {
+    val bottomPadding = innerPadding.calculateBottomPadding() + readingPlayerOverlayPadding
+    Box(Modifier.fillMaxSize()) {
         HomeScreenFeedContent(
-            createMenuBlurRadius = createMenuBlurRadius,
             pageBackground = pageBackground,
             showTopActions = showTopActions,
             avatarUrl = account.avatarUrl,
@@ -537,11 +467,8 @@ fun HomeScreen(
             paginationEnvironment = paginationEnvironment,
             listState = listState,
             pageTurnTarget = pageTurnTarget,
-            onFeedListPositioned = {
-                val bounds = it.boundsInRoot()
-                if (feedListBounds != bounds) feedListBounds = bounds
-            },
-            feedBottomPadding = feedBottomPadding,
+            bottomPadding = bottomPadding,
+            registerKeyboardRefresh = isActive && !showAccountBottomSheet && !missingRequiredCookie,
             transactions = transactions,
             transactionsExpanded = { homeState.transactionsExpanded },
             onTransactionsClick = { homeState.transactionsExpanded = !homeState.transactionsExpanded },
@@ -556,42 +483,25 @@ fun HomeScreen(
             navigator = navigator,
         )
 
-        val createFabOpacity by rememberObservedSetting(settings, PREF_FAB_OPACITY) {
-            getInt(PREF_FAB_OPACITY, DEFAULT_FAB_OPACITY).coerceIn(10, 100) / 100f
-        }
-        HomeScreenFloatingActions(
-            createFabVisible = createFabVisible,
-            utilityFabsVisible = utilityFabsVisible,
-            fabGraphicsLayer = { alpha = createFabOpacity },
-            innerPadding = innerPadding,
-            readingPlayerOverlayPadding = readingPlayerOverlayPadding,
-            onCreateClick = { showCreateMenu = true },
-            onCreateFabPositioned = {
-                val bounds = it.boundsInRoot()
-                if (createFabBounds != bounds) createFabBounds = bounds
-            },
-            onUtilityFabPositioned = {
-                val bounds = it.boundsInRoot()
-                if (utilityFabBounds != bounds) utilityFabBounds = bounds
-            },
-            utilityBottomAvoidance = utilityBottomAvoidance,
-            isDebuggable = isDebuggable,
-            onDebugClick = {
-                val data = Json.encodeToString(viewModel.debugData)
-                paginationEnvironment.setPlainTextClipboard("data", data)
-                userMessages.showShortMessage(FeedStrings.debugDataCopied)
-            },
-            onRefreshClick = {
-                refreshingFromFab = true
-                viewModel.refresh(paginationEnvironment)
-            },
-            viewModel = viewModel,
-        )
-        if (showCreateFab && showCreateMenu) {
-            HomeCreateMenuSheet(
-                navigator = navigator,
-                onDismiss = { showCreateMenu = false },
-            )
+        if (isDebuggable && !(homeState.transactionsExpanded && transactions.isNotEmpty()) &&
+            (platformPrefersRefreshButton() || listState.canScrollBackward)
+        ) {
+            val opacity by rememberObservedSetting(settings, PREF_FAB_OPACITY) {
+                getInt(PREF_FAB_OPACITY, DEFAULT_FAB_OPACITY).coerceIn(10, 100) / 100f
+            }
+            DraggableFabColumn(
+                modifier = Modifier.padding(end = AppDimens.Space16 + AppDimens.TouchTarget + AppDimens.Space8).alpha(opacity),
+                preferenceName = "homeUtilityFabs",
+                bottomAvoidance = bottomPadding + AppDimens.Space16,
+            ) {
+                AppFloatingActionButton(onClick = {
+                    val data = Json.encodeToString(viewModel.debugData)
+                    paginationEnvironment.setPlainTextClipboard("data", data)
+                    userMessages.showShortMessage(FeedStrings.debugDataCopied)
+                }) {
+                    AppIcon(Icons.Default.CopyAll, contentDescription = FeedStrings.copy)
+                }
+            }
         }
     }
 

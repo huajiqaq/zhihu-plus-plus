@@ -52,8 +52,6 @@ dependencies {
     // 消费模块的 KGP 一致，保证扩展类型同一。
     implementation(libs.kotlin.gradle.plugin)
     compileOnly("com.android.tools.build:gradle-api:${libs.versions.agp.get()}")
-    testImplementation(gradleTestKit())
-    testImplementation(kotlin("test-junit"))
 }
 
 gradlePlugin {

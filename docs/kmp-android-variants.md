@@ -12,5 +12,3 @@ Compose Multiplatform、Material3 和 Android BOM 以 [版本目录](../gradle/l
 两种 flavor 分两次调用，不能在同一 Gradle 命令混用。独立 KMP 任务可用 `-PzhihuAndroidVariant=lite` 或 `full` 显式选择；未指定且任务名不含 flavor 时默认 Lite。非法值、混合任务和属性冲突会报错。
 
 共享 Android 代码放在 `androidMain`，版本专属实现放在 `androidFull`/`androidLite`。Debug APK 位于 `app/build/outputs/apk/<flavor>/debug/`；Release 使用相应 `assemble*Release` 任务。
-
-Android 单元测试也分开运行：`:app:testLiteDebugUnitTest`、`:app:testFullDebugUnitTest`。全局 `test` 会同时调度两版，不能用于一次只选择一套 actual 的构建。

@@ -21,7 +21,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,12 +31,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
@@ -47,18 +52,19 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -67,13 +73,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.github.zly2006.zhihu.i18n.ReadingStrings
 import com.github.zly2006.zhihu.platform.exportTestTagsForUiAutomation
+import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.reading.ReadingPlaybackStatus
 import com.github.zly2006.zhihu.reading.ReadingPlayerState
 import com.github.zly2006.zhihu.reading.ReadingQueueItem
+import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.rememberObservedSetting
+import com.github.zly2006.zhihu.ui.subscreens.DEFAULT_FAB_OPACITY
+import com.github.zly2006.zhihu.ui.subscreens.PREF_FAB_OPACITY
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -233,33 +245,60 @@ fun ReadingPlayerBar(
 fun CompactReadingPlayerButton(
     state: ReadingPlayerState,
     onExpand: () -> Unit,
+    onStop: () -> Unit,
+    bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
     if (!state.hasSession) return
     val progress = "${state.currentIndex + 1}/${state.queue.size}"
-    DraggableRefreshButton(
-        modifier = modifier
-            .testTag(READING_PLAYER_COMPACT_TAG)
-            .semantics {
-                contentDescription = ReadingStrings.expandPlayer(state.currentIndex + 1, state.queue.size)
-            },
+    val safeBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    val settings = rememberSettingsStore()
+    val opacityFraction by rememberObservedSetting(settings, PREF_FAB_OPACITY) {
+        getInt(PREF_FAB_OPACITY, DEFAULT_FAB_OPACITY).coerceIn(10, 100) / 100f
+    }
+    DraggableFloatingPlacement(
+        modifier = modifier,
         preferenceName = "readingPlayerCompact",
         initiallyOnLeft = true,
-        bottomAvoidance = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding(),
-        onClick = onExpand,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            AppIcon(
-                Icons.Default.Headphones,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-            )
-            Text(
-                text = progress,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+        bottomAvoidance = safeBottom,
+        /** 底栏只影响未拖动过的默认位置；安全区已计入拖动边界。 */
+        defaultBottomGap = (bottomBarHeight - safeBottom).coerceAtLeast(0.dp),
+        edgeMargin = AppDimens.Space16,
+    ) { draggableModifier ->
+        AppFloatingToolbar(modifier = draggableModifier.alpha(opacityFraction)) {
+            CompositionLocalProvider(LocalAppGlassEnabled provides false) {
+                AppTextButton(
+                    onClick = onExpand,
+                    modifier = Modifier
+                        .widthIn(min = AppDimens.TouchTarget)
+                        .heightIn(min = AppDimens.TouchTarget)
+                        .testTag(READING_PLAYER_COMPACT_TAG)
+                        .semantics {
+                            contentDescription = ReadingStrings.expandPlayer(state.currentIndex + 1, state.queue.size)
+                        },
+                    contentColor = LocalContentColor.current,
+                    contentPadding = PaddingValues(horizontal = AppDimens.Space8),
+                ) {
+                    AppIcon(
+                        Icons.Default.Headphones,
+                        contentDescription = null,
+                        modifier = Modifier.size(AppDimens.IconSizeMedium),
+                    )
+                    Spacer(Modifier.width(AppDimens.Space4))
+                    Text(
+                        text = progress,
+                        style = LocalAppSkinTokens.current.footnote1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                AppIconButton(
+                    onClick = onStop,
+                    modifier = Modifier.size(AppDimens.TouchTarget).testTag(READING_PLAYER_STOP_TAG),
+                ) {
+                    AppIcon(Icons.Default.Close, contentDescription = ReadingStrings.stopReading)
+                }
+            }
         }
     }
 }
@@ -338,10 +377,7 @@ fun ReadingQueueSheet(
     if (!state.hasSession) return
     AppBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
+        sheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.testTag(READING_QUEUE_SHEET_TAG),
     ) {
         Row(

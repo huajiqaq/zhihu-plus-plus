@@ -67,8 +67,6 @@ actual val supportedLoginMethods: List<LoginMethod> = listOf(
 @Composable
 internal actual fun LoginMethodReady(method: LoginMethod): Boolean = true
 
-internal actual fun createBrowserPhoneLoginBackend(store: ZhihuAccountStore, owner: ZhihuAccountClient): BrowserPhoneLoginBackend? = null
-
 actual val isLoginRiskControlSupported: Boolean = true
 
 actual val phoneLoginDeviceInfo: ZhihuPhoneLoginDeviceInfo

@@ -11,6 +11,8 @@
     <string name="cancel">Cancel</string>
     <string name="retry">Retry</string>
     <string name="refresh">Refresh</string>
+    <string name="back_to_top">Back to top</string>
+    <string name="back_to_latest">Back to latest messages</string>
     <string name="refresh_pull">Pull to refresh</string>
     <string name="refresh_release">Release to refresh</string>
     <string name="refreshing">Refreshing…</string>
@@ -54,6 +56,7 @@
     <string name="block_selected_count">Block (%1$d)</string>
     <string name="keyword_details">Keyword details</string>
     <string name="content_preview">Content preview</string>
+    <string name="preview_content">Preview content</string>
     <string name="close_content_preview">Close content preview</string>
     <string name="keyword_ranking">Keywords by importance</string>
     <string name="keyword_weight_explanation">TextRank assigns each keyword a weight. A higher weight means the keyword is more important in this post.</string>
@@ -89,6 +92,9 @@
     <string name="highlight_missing_id">The server didn’t return a highlight ID.</string>
     <string name="highlight_network_error">Network error while creating the highlight.</string>
     <string name="copy">Copy</string>
+    <string name="cut">Cut</string>
+    <string name="paste">Paste</string>
+    <string name="autofill">Autofill</string>
     <string name="select_all">Select all</string>
     <string name="unlike">Unlike</string>
     <string name="like">Like</string>

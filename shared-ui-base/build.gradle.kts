@@ -113,6 +113,7 @@ kotlin {
             implementation(libs.coil.network.core)
             implementation(libs.jetbrains.lifecycle.runtime.compose)
             implementation(libs.jetbrains.lifecycle.viewmodel.compose)
+            implementation(libs.androidx.navigationevent.compose)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
@@ -166,11 +167,6 @@ kotlin {
         }
         findByName("macosMain")?.dependencies {
             implementation(libs.ktor.client.darwin)
-        }
-        jvmTest.dependencies {
-            implementation(libs.jb.compose.ui.test)
-            implementation(libs.androidx.navigationevent.compose)
-            implementation(libs.jsoup)
         }
     }
 }

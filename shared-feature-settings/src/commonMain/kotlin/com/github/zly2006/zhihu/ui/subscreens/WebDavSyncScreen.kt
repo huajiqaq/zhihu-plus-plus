@@ -88,8 +88,8 @@ fun WebDavSyncScreen() {
             settings = settings,
             database = database,
             notificationSettings = notificationSettings,
-            persistConnectionConfig = !accountStore.usesBrowserSession,
-            client = if (accountStore.usesBrowserSession) {
+            persistConnectionConfig = !accountStore.isBrowserPlatform,
+            client = if (accountStore.isBrowserPlatform) {
                 createDirectHttpClient()
             } else {
                 HttpClient(accountStore.engine) {
@@ -115,7 +115,7 @@ fun WebDavSyncScreen() {
         backTag = WEBDAV_SYNC_BACK_BUTTON_TAG,
         pageTurnEnabled = !confirmRestore,
     ) {
-        if (accountStore.usesBrowserSession) {
+        if (accountStore.isBrowserPlatform) {
             SettingItem(
                 title = { Text(SettingsStrings.webdavSync) },
                 description = { Text(SettingsStrings.browserWebdavDescription) },

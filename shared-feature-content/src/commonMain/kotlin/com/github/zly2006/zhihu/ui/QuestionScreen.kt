@@ -24,8 +24,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -42,11 +45,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fleeksoft.ksoup.Ksoup
 import com.github.zly2006.zhihu.data.DataHolder
@@ -62,6 +66,7 @@ import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.platform.rememberWebViewUrlOpener
 import com.github.zly2006.zhihu.reading.RegisterReadingQueueSource
+import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppScaffold
@@ -136,8 +141,8 @@ fun QuestionScreen(
         Ksoup.parse(viewModel.questionDetail?.detail.orEmpty()).text().trim()
     }
     val shareText = getShareText(question, viewModel.questionDetail?.title ?: question.title)
-    val topBarTitleThresholdPx = with(LocalDensity.current) { 160.dp.roundToPx() }
-    val showTopBarTitle by remember {
+    val topBarTitleThresholdPx = with(LocalDensity.current) { AppDimens.Space160.roundToPx() }
+    val showTopBarTitle by remember(listState, topBarTitleThresholdPx) {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= topBarTitleThresholdPx
         }
@@ -190,10 +195,20 @@ fun QuestionScreen(
             )
         },
     ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val readingColumn = if (LocalIsDualPaneReading.current || LocalIsSplitListPane.current) {
+            Modifier
+        } else {
+            Modifier.widthIn(max = AppDimens.ArticleReadingMaxWidth)
+        }
         FeedPullToRefresh(
             viewModel,
-            padding = PaddingValues(top = innerPadding.calculateTopPadding()),
-        ) {
+            scrollState = listState,
+            padding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                bottom = innerPadding.calculateBottomPadding() + readingPlayerOverlayPadding,
+            ),
+        ) { contentPadding ->
             PaginatedList(
                 items = viewModel.displayItems,
                 onLoadMore = { viewModel.loadMore(paginationEnvironment) },
@@ -204,10 +219,17 @@ fun QuestionScreen(
                 key = { it.stableKey },
                 listState = listState,
                 modifier = Modifier
-                    .padding(innerPadding)
+                    .align(Alignment.TopCenter)
+                    .padding(
+                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        top = contentPadding.calculateTopPadding(),
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                        bottom = innerPadding.calculateBottomPadding(),
+                    )
+                    .then(readingColumn)
                     .pageTurnViewportWithGuide(pageTurnTarget)
                     .testTag(QUESTION_SCREEN_LIST_TAG),
-                contentPadding = PaddingValues(bottom = readingPlayerOverlayPadding),
+                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() - innerPadding.calculateBottomPadding()),
                 topContent = {
                     item {
                         QuestionOverviewContent(

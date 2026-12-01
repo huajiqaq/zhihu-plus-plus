@@ -17,6 +17,9 @@
 
 package com.github.zly2006.zhihu.viewmodel
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.VoteUpState
 import com.github.zly2006.zhihu.data.ZhihuJson
@@ -32,6 +35,7 @@ import io.ktor.http.contentType
 import kotlin.reflect.KMutableProperty0
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -62,6 +66,8 @@ internal class ArticleVoteController(
     private var votersLoading by votersLoadingState
     private var votersError by votersErrorState
     private var votersSocialText by votersSocialTextState
+    var lastVotersRequestWasFirst by mutableStateOf(true)
+        private set
 
     fun toggleVoteUp(environment: ZhihuApiEnvironment, newState: VoteUpState) {
         scope().launch {
@@ -98,7 +104,8 @@ internal class ArticleVoteController(
 
     fun loadMoreVoters(environment: ZhihuApiEnvironment, reset: Boolean) {
         if (article.type != ArticleType.Answer || votersLoading) return
-        scope().launch {
+        scope().launch(start = CoroutineStart.UNDISPATCHED) {
+            lastVotersRequestWasFirst = reset || votersNextUrl == null
             votersLoading = true
             votersError = null
             try {

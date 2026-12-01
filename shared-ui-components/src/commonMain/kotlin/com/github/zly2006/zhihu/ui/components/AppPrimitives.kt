@@ -17,15 +17,21 @@
 
 package com.github.zly2006.zhihu.ui.components
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +50,8 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -71,6 +79,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -80,19 +89,25 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -102,6 +117,7 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -111,10 +127,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import kotlinx.coroutines.flow.merge
 import androidx.compose.material3.ButtonDefaults as M3ButtonDefaults
@@ -140,6 +158,76 @@ fun AppIconButton(
         colors = colors,
         content = content,
     )
+}
+
+@Composable
+fun AppSearchClearButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    if (settingSkinIsMiuix()) {
+        MiuixPrimitives.searchClearButton(onClick, modifier, contentDescription)
+    } else {
+        AppIconButton(onClick = onClick, modifier = modifier) {
+            AppIcon(
+                imageVector = Icons.Default.Clear,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(AppDimens.Space20),
+                tint = LocalAppSkinTokens.current.onSurfaceVariantActions,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppTooltip(label: String, above: Boolean = false, content: @Composable () -> Unit) {
+    val containerColor = Color(0xFF262626)
+    val contentColor = Color.White
+    if (settingSkinIsMiuix()) {
+        MiuixPrimitives.tooltip(label, above, containerColor, contentColor, content)
+    } else {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(if (above) TooltipAnchorPosition.Above else TooltipAnchorPosition.Below),
+            tooltip = {
+                PlainTooltip(containerColor = containerColor, contentColor = contentColor) {
+                    Text(label, color = contentColor)
+                }
+            },
+            state = rememberTooltipState(),
+            content = content,
+        )
+    }
+}
+
+/** 三点图标就是菜单锚点；展开状态和每项动作由原页面持有。 */
+@Composable
+fun AppMoreMenu(
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onDismissRequest: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    menuModifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    renderInRootScaffold: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box {
+        AppIconButton(
+            onClick = onExpand,
+            enabled = enabled,
+            modifier = modifier.size(AppDimens.TouchTarget),
+        ) {
+            AppIcon(
+                Icons.Default.MoreVert,
+                contentDescription,
+                Modifier.size(AppDimens.IconSizeMedium),
+            )
+        }
+        AppDropdownMenu(expanded, onDismissRequest, menuModifier, renderInRootScaffold = renderInRootScaffold, content = content)
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -172,19 +260,7 @@ fun AppDropdownMenuContent(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (settingSkinIsMiuix()) {
-        Surface(
-            shape = RoundedCornerShape(AppDimens.DropdownMenuCornerRadius),
-            color = LocalAppSkinTokens.current.surface,
-            tonalElevation = AppDimens.ElevationNone,
-            shadowElevation = AppDimens.DropdownMenuElevation,
-        ) {
-            MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = LocalAppSkinTokens.current.main)) {
-                Column(
-                    modifier = modifier.verticalScroll(rememberScrollState()).padding(vertical = AppDimens.Space8),
-                    content = content,
-                )
-            }
-        }
+        MiuixPrimitives.dropdownMenuContent(modifier, content)
     } else {
         DropdownMenuGroup(
             shapes = MenuDefaults.groupShape(index = 0, count = 1),
@@ -197,6 +273,7 @@ fun AppDropdownMenuContent(
 data class AppSelectionOption(
     val label: String,
     val testTag: String? = null,
+    val summary: String? = null,
 )
 
 @Composable
@@ -212,7 +289,7 @@ fun AppSelectionDropdownMenu(
 ) {
     if (!rememberNavEntryOnTop()) return
     if (settingSkinIsMiuix()) {
-        MiuixPrimitives.selectionDropdown(options.map { it.label }, selectedIndex, null, true, expanded, onDismissRequest, onSelect, renderInRootScaffold)
+        MiuixPrimitives.selectionDropdown(options, selectedIndex, true, expanded, onDismissRequest, onSelect, renderInRootScaffold, modifier, offset)
     } else {
         AppDropdownMenu(expanded, onDismissRequest, modifier, offset, renderInRootScaffold) {
             options.forEachIndexed { index, option ->
@@ -631,13 +708,59 @@ fun AppSlider(
 /** 下拉刷新可见时，分页尾部不重复显示加载指示。 */
 val LocalPullToRefreshIndicatorVisible = compositionLocalOf { false }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/** 显式视口优先；未指定时只绑定本容器内唯一的分页列表。 */
 @Composable
 fun AppPullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    refreshEnabled: Boolean = true,
+    showRefreshButton: Boolean = true,
+    refreshButtonTag: String = "list_refresh_button",
+    registerKeyboardRefresh: Boolean = true,
+    scrollState: ScrollableState? = null,
+    reverseLayout: Boolean = false,
+    content: @Composable BoxScope.(PaddingValues) -> Unit,
+) {
+    val refresh = { if (refreshEnabled && !isRefreshing) onRefresh() }
+    if (registerKeyboardRefresh) RegisterRefreshShortcut(refresh)
+    val floatingControlsEnabled = listFloatingControlsEnabled()
+    val viewports = remember { mutableStateListOf<ListRefreshViewport>() }
+    val layoutDirection = LocalLayoutDirection.current
+    val listPadding = if (!floatingControlsEnabled || !showRefreshButton) contentPadding else PaddingValues(
+        start = contentPadding.calculateStartPadding(layoutDirection),
+        top = contentPadding.calculateTopPadding(),
+        end = contentPadding.calculateEndPadding(layoutDirection),
+        bottom = contentPadding.calculateBottomPadding() + AppDimens.TouchTarget + AppDimens.Space16 * 2,
+    )
+    AppRefreshGestureBox(isRefreshing, refresh, modifier, contentPadding, refreshEnabled) {
+        CompositionLocalProvider(LocalListRefreshViewports provides viewports.takeIf { floatingControlsEnabled && scrollState == null }) {
+            content(listPadding)
+        }
+        val viewport = viewports.singleOrNull()
+        ListNavigationButton(
+            scrollState = scrollState ?: viewport?.scrollState,
+            reverseLayout = if (scrollState != null) reverseLayout else viewport?.reverseLayout ?: reverseLayout,
+            isRefreshing = isRefreshing,
+            refreshEnabled = refreshEnabled,
+            showRefreshButton = showRefreshButton && (scrollState != null || viewports.size <= 1),
+            onRefresh = refresh,
+            modifier = Modifier.padding(contentPadding),
+            testTag = refreshButtonTag,
+            floatingControlsEnabled = floatingControlsEnabled,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AppRefreshGestureBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    refreshEnabled: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (settingSkinIsMiuix()) {
@@ -646,25 +769,25 @@ fun AppPullToRefreshBox(
     }
     val state = rememberPullToRefreshState()
     val haptic = LocalHapticFeedback.current
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = {
-            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-            onRefresh()
-        },
-        modifier = modifier,
-        state = state,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter).padding(contentPadding),
-            )
-        },
+    Box(
+        modifier.pullToRefresh(
+            isRefreshing = isRefreshing,
+            enabled = refreshEnabled,
+            onRefresh = {
+                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                onRefresh()
+            },
+            state = state,
+        ).filterIndirectRefreshScroll(),
     ) {
         CompositionLocalProvider(LocalPullToRefreshIndicatorVisible provides (isRefreshing || state.distanceFraction > 0f)) {
             content()
         }
+        PullToRefreshDefaults.LoadingIndicator(
+            state = state,
+            isRefreshing = isRefreshing,
+            modifier = Modifier.align(Alignment.TopCenter).padding(contentPadding),
+        )
     }
 }
 
@@ -909,6 +1032,7 @@ fun AppTextField(
     shape: Shape? = null,
     miuixCornerRadius: Dp? = null,
     miuixInsideMargin: DpSize? = null,
+    miuixFocusColor: Color? = null,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
@@ -927,6 +1051,7 @@ fun AppTextField(
             outputTransformation,
             miuixCornerRadius,
             miuixInsideMargin,
+            miuixFocusColor,
             leadingIcon,
             trailingIcon,
         )

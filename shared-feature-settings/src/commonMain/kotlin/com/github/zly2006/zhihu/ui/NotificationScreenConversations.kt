@@ -18,7 +18,6 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,8 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material3.Badge
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +48,10 @@ import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.data.MobileNotificationTimelineItem
 import com.github.zly2006.zhihu.i18n.NotificationsStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
-import com.github.zly2006.zhihu.ui.components.AppDimens
+import com.github.zly2006.zhihu.ui.components.AppBadge
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
@@ -68,34 +66,22 @@ internal fun NotificationConversationRow(
     val destination = notification.navDestination()
     val navigator = LocalNavigator.current
     val authorDestination = notification.avatarDestination()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                if (unread) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.04f)
-                } else {
-                    Color.Transparent
-                },
-            ),
+    FeedItemSurface(
+        onClick = destination?.let { { navigator.onNavigate(it) } },
+        onClickLabel = NotificationsStrings.openMessage,
+        containerTint = if (unread) MaterialTheme.colorScheme.primary.copy(alpha = 0.04f) else Color.Transparent,
+        modifier = Modifier.testTag("notification_message_${notification.stableId}").semantics {
+            if (showUnreadBadge) {
+                stateDescription = when {
+                    notification.unreadCount > 0 -> NotificationsStrings.unreadMessages(notification.unreadCount)
+                    unread -> NotificationsStrings.unread
+                    else -> NotificationsStrings.read
+                }
+            }
+        },
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("notification_message_${notification.stableId}")
-                .semantics {
-                    if (showUnreadBadge) {
-                        stateDescription = when {
-                            notification.unreadCount > 0 -> NotificationsStrings.unreadMessages(notification.unreadCount)
-                            unread -> NotificationsStrings.unread
-                            else -> NotificationsStrings.read
-                        }
-                    }
-                }.openNotificationTarget(destination, navigator.onNavigate, NotificationsStrings.openMessage)
-                .padding(
-                    horizontal = notificationHorizontalPadding(),
-                    vertical = AppDimens.Space12,
-                ),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val avatarUrl = notification.avatarUrl()
@@ -106,7 +92,7 @@ internal fun NotificationConversationRow(
                     if (authorDestination != null) {
                         Modifier
                             .testTag("notification_avatar_${notification.stableId}")
-                            .clickable(role = Role.Button, onClickLabel = NotificationsStrings.openProfile) {
+                            .contentClickable(onClickLabel = NotificationsStrings.openProfile, shape = CircleShape) {
                                 navigator.onNavigate(authorDestination)
                             }
                     } else {
@@ -160,12 +146,9 @@ internal fun NotificationConversationRow(
             }
             if (unread) {
                 Spacer(Modifier.width(8.dp))
-                if (notification.unreadCount > 0) Badge { Text(formatUnreadCount(notification.unreadCount)) } else Badge()
+                AppBadge(if (notification.unreadCount > 0) formatUnreadCount(notification.unreadCount) else null)
             }
         }
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        )
     }
 }
 

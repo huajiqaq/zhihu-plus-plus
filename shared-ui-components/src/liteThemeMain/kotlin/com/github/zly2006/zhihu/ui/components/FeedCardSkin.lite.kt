@@ -19,11 +19,15 @@ package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 
 @Composable
 internal actual fun MiuixFeedCard(
     modifier: Modifier,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
+    onClickLabel: String?,
+    onLongClickLabel: String?,
+    containerTint: Color,
     content: @Composable () -> Unit,
 ): Unit = error("Miuix feed cards are not supported by the lite variant")

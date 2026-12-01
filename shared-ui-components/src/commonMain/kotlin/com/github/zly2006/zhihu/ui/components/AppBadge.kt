@@ -24,6 +24,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
+/** 不带文字时仅显示圆点；是否显示由当前未读状态决定。 */
+@Composable
+fun AppBadge(label: String? = null, modifier: Modifier = Modifier) {
+    if (settingSkinIsMiuix()) {
+        MiuixAppBadge(label, modifier)
+    } else {
+        Badge(modifier = modifier, content = label?.let { text -> { Text(text) } })
+    }
+}
+
+@Composable
+internal expect fun MiuixAppBadge(label: String?, modifier: Modifier)
+
 @Composable
 fun AppBadgedBox(
     count: Int,
@@ -40,7 +53,7 @@ fun AppBadgedBox(
         return
     }
     BadgedBox(
-        badge = { if (label != null) Badge { Text(label) } },
+        badge = { if (label != null) AppBadge(label) },
         modifier = modifier,
         content = content,
     )

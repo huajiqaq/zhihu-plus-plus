@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,9 +45,8 @@ import androidx.compose.ui.semantics.semantics
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppOutlinedButton
-import com.github.zly2006.zhihu.ui.components.PageTurnTarget
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.PaginatedList
-import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 
 private val PEOPLE_SCREEN_SUBSCRIPTION_TITLES: List<String>
@@ -63,18 +63,19 @@ internal fun FollowingSubscriptionsPage(
     viewModel: PersonViewModel,
     paginationEnvironment: PaginationEnvironment,
     listState: LazyListState,
-    pageTurnTarget: PageTurnTarget,
+    active: Boolean,
+    viewportModifier: Modifier,
     modifier: Modifier = Modifier,
 ) {
     var selectedPage by rememberSaveable { mutableIntStateOf(0) }
 
+    val model = when (selectedPage) {
+        0 -> viewModel.followingColumnsFeedModel
+        1 -> viewModel.followingTopicsFeedModel
+        2 -> viewModel.followingQuestionsFeedModel
+        else -> viewModel.followingCollectionsFeedModel
+    }
     LaunchedEffect(selectedPage) {
-        val model = when (selectedPage) {
-            0 -> viewModel.followingColumnsFeedModel
-            1 -> viewModel.followingTopicsFeedModel
-            2 -> viewModel.followingQuestionsFeedModel
-            else -> viewModel.followingCollectionsFeedModel
-        }
         if (model.allData.isEmpty() && !model.isEnd && model.errorMessage == null) {
             model.loadMore(paginationEnvironment)
         }
@@ -117,79 +118,80 @@ internal fun FollowingSubscriptionsPage(
             }
         }
 
-        when (selectedPage) {
-            0 -> PaginatedList(
-                items = viewModel.followingColumnsFeedModel.allData,
-                listState = listState,
-                onLoadMore = { viewModel.followingColumnsFeedModel.loadMore(paginationEnvironment) },
-                isEnd = { viewModel.followingColumnsFeedModel.isEnd },
-                isLoading = { viewModel.followingColumnsFeedModel.isLoading },
-                loadError = { viewModel.followingColumnsFeedModel.errorMessage },
-                onRetry = { viewModel.followingColumnsFeedModel.retry(paginationEnvironment) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageTurnViewportWithGuide(pageTurnTarget)
-                    .testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
-                key = { it.id },
-            ) { column ->
-                ColumnListItem(
-                    column = column,
-                    itemTag = "people_screen_column_item_${column.id}",
-                )
-            }
+        AppPullToRefreshBox(
+            isRefreshing = model.isRefreshingPage,
+            refreshEnabled = active && !model.isLoading,
+            onRefresh = { model.refresh(paginationEnvironment) },
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+            scrollState = listState,
+        ) { listPadding ->
+            when (selectedPage) {
+                0 -> PaginatedList(
+                    items = viewModel.followingColumnsFeedModel.allData,
+                    listState = listState,
+                    contentPadding = listPadding,
+                    onLoadMore = { viewModel.followingColumnsFeedModel.loadMore(paginationEnvironment) },
+                    isEnd = { viewModel.followingColumnsFeedModel.isEnd },
+                    isLoading = { viewModel.followingColumnsFeedModel.isLoading },
+                    loadError = { viewModel.followingColumnsFeedModel.errorMessage },
+                    onRetry = { viewModel.followingColumnsFeedModel.retry(paginationEnvironment) },
+                    modifier = viewportModifier.testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
+                    key = { it.id },
+                ) { column ->
+                    ColumnListItem(
+                        column = column,
+                        itemTag = "people_screen_column_item_${column.id}",
+                    )
+                }
 
-            1 -> PaginatedList(
-                items = viewModel.followingTopicsFeedModel.allData,
-                listState = listState,
-                onLoadMore = { viewModel.followingTopicsFeedModel.loadMore(paginationEnvironment) },
-                isEnd = { viewModel.followingTopicsFeedModel.isEnd },
-                isLoading = { viewModel.followingTopicsFeedModel.isLoading },
-                loadError = { viewModel.followingTopicsFeedModel.errorMessage },
-                onRetry = { viewModel.followingTopicsFeedModel.retry(paginationEnvironment) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageTurnViewportWithGuide(pageTurnTarget)
-                    .testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
-                key = { it.displayId },
-            ) { topic ->
-                FollowedTopicListItem(topic)
-            }
+                1 -> PaginatedList(
+                    items = viewModel.followingTopicsFeedModel.allData,
+                    listState = listState,
+                    contentPadding = listPadding,
+                    onLoadMore = { viewModel.followingTopicsFeedModel.loadMore(paginationEnvironment) },
+                    isEnd = { viewModel.followingTopicsFeedModel.isEnd },
+                    isLoading = { viewModel.followingTopicsFeedModel.isLoading },
+                    loadError = { viewModel.followingTopicsFeedModel.errorMessage },
+                    onRetry = { viewModel.followingTopicsFeedModel.retry(paginationEnvironment) },
+                    modifier = viewportModifier.testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
+                    key = { it.displayId },
+                ) { topic ->
+                    FollowedTopicListItem(topic)
+                }
 
-            2 -> PaginatedList(
-                items = viewModel.followingQuestionsFeedModel.allData,
-                listState = listState,
-                onLoadMore = { viewModel.followingQuestionsFeedModel.loadMore(paginationEnvironment) },
-                isEnd = { viewModel.followingQuestionsFeedModel.isEnd },
-                isLoading = { viewModel.followingQuestionsFeedModel.isLoading },
-                loadError = { viewModel.followingQuestionsFeedModel.errorMessage },
-                onRetry = { viewModel.followingQuestionsFeedModel.retry(paginationEnvironment) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageTurnViewportWithGuide(pageTurnTarget)
-                    .testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
-                key = { it.id },
-            ) { question ->
-                FollowedQuestionListItem(question)
-            }
+                2 -> PaginatedList(
+                    items = viewModel.followingQuestionsFeedModel.allData,
+                    listState = listState,
+                    contentPadding = listPadding,
+                    onLoadMore = { viewModel.followingQuestionsFeedModel.loadMore(paginationEnvironment) },
+                    isEnd = { viewModel.followingQuestionsFeedModel.isEnd },
+                    isLoading = { viewModel.followingQuestionsFeedModel.isLoading },
+                    loadError = { viewModel.followingQuestionsFeedModel.errorMessage },
+                    onRetry = { viewModel.followingQuestionsFeedModel.retry(paginationEnvironment) },
+                    modifier = viewportModifier.testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
+                    key = { it.id },
+                ) { question ->
+                    FollowedQuestionListItem(question)
+                }
 
-            3 -> PaginatedList(
-                items = viewModel.followingCollectionsFeedModel.allData,
-                listState = listState,
-                onLoadMore = { viewModel.followingCollectionsFeedModel.loadMore(paginationEnvironment) },
-                isEnd = { viewModel.followingCollectionsFeedModel.isEnd },
-                isLoading = { viewModel.followingCollectionsFeedModel.isLoading },
-                loadError = { viewModel.followingCollectionsFeedModel.errorMessage },
-                onRetry = { viewModel.followingCollectionsFeedModel.retry(paginationEnvironment) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageTurnViewportWithGuide(pageTurnTarget)
-                    .testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
-                key = { it.id },
-            ) { collection ->
-                CollectionListItem(
-                    collection = collection,
-                    itemTag = "people_screen_collection_item_${collection.id}",
-                )
+                3 -> PaginatedList(
+                    items = viewModel.followingCollectionsFeedModel.allData,
+                    listState = listState,
+                    contentPadding = listPadding,
+                    onLoadMore = { viewModel.followingCollectionsFeedModel.loadMore(paginationEnvironment) },
+                    isEnd = { viewModel.followingCollectionsFeedModel.isEnd },
+                    isLoading = { viewModel.followingCollectionsFeedModel.isLoading },
+                    loadError = { viewModel.followingCollectionsFeedModel.errorMessage },
+                    onRetry = { viewModel.followingCollectionsFeedModel.retry(paginationEnvironment) },
+                    modifier = viewportModifier.testTag(PEOPLE_SCREEN_SUBSCRIPTIONS_LIST_TAG),
+                    key = { it.id },
+                ) { collection ->
+                    CollectionListItem(
+                        collection = collection,
+                        itemTag = "people_screen_collection_item_${collection.id}",
+                    )
+                }
             }
         }
     }

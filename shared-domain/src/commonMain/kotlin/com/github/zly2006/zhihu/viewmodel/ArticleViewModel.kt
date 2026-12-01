@@ -152,6 +152,7 @@ class ArticleViewModel(
         private set
     var votersLoading by mutableStateOf(false)
         private set
+    val lastVotersRequestWasFirst get() = voteController.lastVotersRequestWasFirst
     private var votersErrorText by mutableStateOf<(() -> String)?>(null)
     val votersError: String? get() = votersErrorText?.invoke()
     var votersSocialText by mutableStateOf("")
@@ -405,7 +406,8 @@ class ArticleViewModel(
         get() = collections.any { it.isFavorited }
 
     fun loadArticle(environment: ArticleLoadEnvironment) {
-        if (httpClient == null || isLoading) return
+        if (httpClient == null || isLoading || isLoadingFullContent) return
+        val recordOpen = !hasLoaded
         isLoading = true
         loadErrorText = null
         viewModelScope.launch {
@@ -415,14 +417,14 @@ class ArticleViewModel(
                     if (article.type == ArticleType.Answer) {
                         val answer = loadedContent as? DataHolder.Answer
                         if (answer != null) {
-                            applyLoadedAnswer(environment, answer, commentSnapshot)
+                            applyLoadedAnswer(environment, answer, commentSnapshot, recordOpen)
                         } else {
                             error(DomainStrings.articleUnavailable)
                         }
                     } else if (article.type == ArticleType.Article) {
                         val loadedArticle = loadedContent as? DataHolder.Article
                         if (loadedArticle != null) {
-                            applyLoadedArticle(loadedArticle, commentSnapshot)
+                            applyLoadedArticle(loadedArticle, commentSnapshot, recordOpen)
                         } else {
                             error(DomainStrings.articleUnavailable)
                         }
@@ -484,6 +486,7 @@ class ArticleViewModel(
         environment: ArticleLoadEnvironment,
         answer: DataHolder.Answer,
         commentSnapshot: SegmentCommentEvents.Snapshot,
+        recordOpen: Boolean,
     ) {
         val sharedData = sharedArticleAnswerSwitchState
         exportSourceContent = answer
@@ -518,45 +521,48 @@ class ArticleViewModel(
         endorsements = answer.endorsementItems
         topics = emptyList()
 
-        withContext(Dispatchers.Main.immediate) {
-            LocalHistoryStorage().add(
-                Article(
-                    id = answer.id,
-                    type = ArticleType.Answer,
-                    title = answer.question.title,
-                    authorName = answer.author.name,
-                    authorBio = answer.author.headline,
-                    avatarSrc = answer.author.avatarUrl,
-                    excerpt = answer.excerpt,
-                    authorId = answer.author.id,
-                    authorUrlToken = answer.author.urlToken,
-                    questionId = answer.question.id,
-                ),
-            )
-        }
-        ContentOpenEventSupport.recordOpenEvent(getContentFilterDatabase(), article, answer.question.id)
-        withContext(Dispatchers.Main.immediate) {
-            if (sharedData.navigator !is CollectionAnswerNavigator) {
-                val existingNav = sharedData.navigator
-                val isSameQuestion = when (existingNav) {
-                    is QuestionAnswerNavigator -> existingNav.questionId == questionId
-                    is PaginationInfoNavigator -> existingNav.questionId == questionId
-                    else -> false
-                }
-                if (!isSameQuestion) {
-                    sharedData.navigator = QuestionAnswerNavigator(
-                        questionId = questionId,
-                        environment = environment,
-                    )
-                }
+        if (recordOpen) {
+            withContext(Dispatchers.Main.immediate) {
+                LocalHistoryStorage().add(
+                    Article(
+                        id = answer.id,
+                        type = ArticleType.Answer,
+                        title = answer.question.title,
+                        authorName = answer.author.name,
+                        authorBio = answer.author.headline,
+                        avatarSrc = answer.author.avatarUrl,
+                        excerpt = answer.excerpt,
+                        authorId = answer.author.id,
+                        authorUrlToken = answer.author.urlToken,
+                        questionId = answer.question.id,
+                    ),
+                )
             }
-            sharedData.navigator?.pushAnswer(
-                toCachedContent(sourceLabel = sharedData.navigator?.sourceName ?: DomainStrings.thisQuestion),
-            )
+            ContentOpenEventSupport.recordOpenEvent(getContentFilterDatabase(), article, answer.question.id)
+            withContext(Dispatchers.Main.immediate) {
+                if (sharedData.navigator !is CollectionAnswerNavigator) {
+                    val existingNav = sharedData.navigator
+                    val isSameQuestion = when (existingNav) {
+                        is QuestionAnswerNavigator -> existingNav.questionId == questionId
+                        is PaginationInfoNavigator -> existingNav.questionId == questionId
+                        else -> false
+                    }
+                    if (!isSameQuestion) {
+                        sharedData.navigator = QuestionAnswerNavigator(
+                            questionId = questionId,
+                            environment = environment,
+                        )
+                    }
+                }
+                sharedData.navigator?.pushAnswer(
+                    toCachedContent(sourceLabel = sharedData.navigator?.sourceName ?: DomainStrings.thisQuestion),
+                )
+            }
         }
         loadAnswerRelationshipEndorsement(environment)
         loadMoreVoters(environment, reset = true)
 
+        if (!recordOpen) return
         withContext(Dispatchers.Main.immediate) {
             sharedData.navigator?.let { nav ->
                 if (nav.currentAnswerIndex >= nav.answerHistory.size - 1) {
@@ -571,6 +577,7 @@ class ArticleViewModel(
     private suspend fun applyLoadedArticle(
         article: DataHolder.Article,
         commentSnapshot: SegmentCommentEvents.Snapshot,
+        recordOpen: Boolean,
     ) {
         endorsements = emptyList()
         exportSourceContent = article
@@ -606,6 +613,7 @@ class ArticleViewModel(
         ipInfo = article.ipInfo
         topics = article.topics.orEmpty()
 
+        if (!recordOpen) return
         withContext(Dispatchers.Main.immediate) {
             LocalHistoryStorage().add(
                 Article(
@@ -657,7 +665,7 @@ class ArticleViewModel(
 
     fun loadFullContent(environment: ZhihuApiEnvironment) {
         val anchor = fullContentAnchor ?: return
-        if (httpClient == null || isLoadingFullContent || !canLoadFullContent || article.type != ArticleType.Answer) return
+        if (httpClient == null || isLoading || isLoadingFullContent || !canLoadFullContent || article.type != ArticleType.Answer) return
         isLoadingFullContent = true
         viewModelScope.launch {
             try {

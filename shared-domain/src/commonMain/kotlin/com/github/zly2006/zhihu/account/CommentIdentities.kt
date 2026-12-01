@@ -106,17 +106,13 @@ class CommentIdentities internal constructor(
         ?: throw DisplayFailure { DomainStrings.identitySignedOut }
 
     private fun checkOwner(owner: ZhihuAccountClient) {
-        store.requireNativeAccount()
         if (!owner.isCurrent || !owner.load().login || owner.verificationState.value.blocksSessionChange) {
             throw DisplayFailure { DomainStrings.accountChangedOrVerify }
         }
     }
 
     suspend fun list(owner: ZhihuAccountClient, sourceId: String): List<CommentSender> {
-        val accounts = if (store.usesBrowserSession) {
-            if (sourceId != store.accountsState.value.activeAccountId) throw DisplayFailure { DomainStrings.accountChangedOrVerify }
-            store.browserIdentityAccounts(owner)
-        } else withOriginal(sourceId) {
+        val accounts = withOriginal(sourceId) {
             val session = store.withSessionLock {
                 checkOwner(owner)
                 source(sourceId).session
@@ -156,6 +152,7 @@ class CommentIdentities internal constructor(
                         withContext(NonCancellable) {
                             switch(sourceSession, sender.profile).also { issued ->
                                 store.withSessionLock {
+                                    checkOwner(owner)
                                     lane.unsaved = sourceSession to issued
                                     store.accountState.updateAccount(source(id).copy(pendingCommentIdentity = issued))
                                     lane.unsaved = null
@@ -174,6 +171,7 @@ class CommentIdentities internal constructor(
                             loggedIn = { true },
                             onFailure = store.http403Log::record,
                             onCookieChanged = {
+                                checkOwner(owner)
                                 val saved = source(id)
                                 val updated = selected.copy(cookies = cookies.toMutableMap())
                                 if (selected === sourceSession) {
@@ -210,13 +208,14 @@ class CommentIdentities internal constructor(
 
     private suspend fun restore(id: String, lane: Lane) {
         val pending = pending(id, lane) ?: return
-        val original = store.withSessionLock { requireNotNull(source(id).session.profile) }
+        val sourceSession = store.withSessionLock { source(id).session }
+        val original = requireNotNull(sourceSession.profile)
         withContext(NonCancellable) {
             val restored = if (pending.profile?.id == original.id) pending else switch(pending, original)
             store.withSessionLock {
                 val saved = source(id)
+                if (saved.session !== sourceSession) throw DisplayFailure { DomainStrings.identitySourceChanged }
                 lane.unsaved = saved.session to restored
-                if (saved.session.profile?.id != original.id) throw DisplayFailure { DomainStrings.identitySourceChanged }
                 val updated = saved.session.copy(
                     cookies = restored.cookies,
                     mobileAccessToken = restored.mobileAccessToken,

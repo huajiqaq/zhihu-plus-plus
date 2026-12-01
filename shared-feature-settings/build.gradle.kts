@@ -68,13 +68,6 @@ kotlin {
             implementation(libs.markdown.parser)
             implementation(libs.markdown.renderer)
         }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.ktor.client.mock)
-            implementation(libs.ktor.client.content.negotiation)
-            implementation(libs.ktor.serialization.kotlinx.json)
-        }
         wasmJsMain.dependencies {
             implementation(npm("qrcode-generator", "2.0.4"))
         }
@@ -92,8 +85,6 @@ kotlin {
         jvmTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.jb.compose.ui.test)
-            implementation(libs.androidx.navigationevent.compose)
             implementation(libs.ktor.client.mock)
         }
     }

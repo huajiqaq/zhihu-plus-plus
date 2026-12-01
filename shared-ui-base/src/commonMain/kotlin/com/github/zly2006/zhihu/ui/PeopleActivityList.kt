@@ -23,12 +23,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,8 +55,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.authorDestination
@@ -72,15 +78,20 @@ import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.navigation.withReadingQueueSource
 import com.github.zly2006.zhihu.platform.rememberImagePreviewOpener
+import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.reading.RegisterReadingQueueSource
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AuthorBadge
 import com.github.zly2006.zhihu.ui.components.CommentScreenComponent
 import com.github.zly2006.zhihu.ui.components.FeedCard
 import com.github.zly2006.zhihu.ui.components.PaginatedList
+import com.github.zly2006.zhihu.ui.components.contentClickable
+import com.github.zly2006.zhihu.ui.subscreens.PREF_FONT_SIZE
+import com.github.zly2006.zhihu.ui.subscreens.PREF_LINE_HEIGHT
 import com.github.zly2006.zhihu.util.formatCompactCount
 import com.github.zly2006.zhihu.util.formatRelativeTime
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
@@ -114,25 +125,35 @@ fun PeopleActivityList(
             )
         }
     }
-    PaginatedList(
-        items = model.allData,
-        listState = listState,
-        onLoadMore = { if (active) model.loadMore(environment) },
-        isEnd = { model.isEnd },
-        isLoading = { model.isLoading },
-        loadError = { model.errorMessage },
-        onRetry = { model.retry(environment) },
-        key = { it.item.stableKey },
-        modifier = modifier,
-    ) { activity ->
-        PeopleActivityCard(activity, model.person, model.readingQueueSourceId) { destination ->
-            commentKey = destination.encodeStoredNavDestination()
-            authorCommentPolicy = activity.item.feed
-                ?.target
-                ?.author
-                ?.id == DataHolder.ZH_PLUS_AUTHOR_USER_ID &&
-                (destination is Pin || destination is Article && destination.type == ArticleType.Answer)
-            showComments = true
+    AppPullToRefreshBox(
+        isRefreshing = model.isRefreshingPage,
+        refreshEnabled = active && !model.isLoading,
+        onRefresh = { model.refresh(environment) },
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+        scrollState = listState,
+    ) { listPadding ->
+        PaginatedList(
+            items = model.allData,
+            listState = listState,
+            contentPadding = listPadding,
+            onLoadMore = { if (active) model.loadMore(environment) },
+            isEnd = { model.isEnd },
+            isLoading = { model.isLoading },
+            loadError = { model.errorMessage },
+            onRetry = { model.retry(environment) },
+            key = { it.item.stableKey },
+            modifier = modifier,
+        ) { activity ->
+            PeopleActivityCard(activity, model.person, model.readingQueueSourceId) { destination ->
+                commentKey = destination.encodeStoredNavDestination()
+                authorCommentPolicy = activity.item.feed
+                    ?.target
+                    ?.author
+                    ?.id == DataHolder.ZH_PLUS_AUTHOR_USER_ID &&
+                    (destination is Pin || destination is Article && destination.type == ArticleType.Answer)
+                showComments = true
+            }
         }
     }
 }
@@ -153,8 +174,10 @@ private fun PeopleActivityCard(
     val author = item.authorDestination
     val actor = activity.actor
     val actorDestination = actor?.destination
+    val actorAvatar = actor?.avatarUrl?.takeIf(String::isNotBlank)
     val name = actor?.name?.takeIf(String::isNotBlank)
     val action = activity.action?.let { if (name != null) it.removePrefix(name).trim() else it }?.takeIf(String::isNotBlank)
+    val byline = listOfNotNull(action, activity.time?.let { formatRelativeTime(it) }).joinToString(" · ")
     FeedCard(
         item = item,
         readingQueueSourceId = sourceId,
@@ -175,77 +198,126 @@ private fun PeopleActivityCard(
             }
         },
         cardBody = { showImages, moreMenu ->
+            val settings = rememberSettingsStore()
+            val fontSizePercent by rememberObservedSetting(settings, PREF_FONT_SIZE) { getInt(PREF_FONT_SIZE, 100) }
+            val lineHeightPercent by rememberObservedSetting(settings, PREF_LINE_HEIGHT) { getInt(PREF_LINE_HEIGHT, 160) }
+            val titleLineHeight = skin.title4.lineHeight
+            val titleStyle = skin.title4.copy(
+                fontSize = skin.title4.fontSize * fontSizePercent / 100,
+                lineHeight = if (titleLineHeight == TextUnit.Unspecified) titleLineHeight else titleLineHeight * fontSizePercent / 100,
+                fontWeight = FontWeight.SemiBold,
+            )
+            val bodyFontSize = 14.sp * fontSizePercent / 100
+            val bodyStyle = skin.body2.copy(fontSize = bodyFontSize, lineHeight = bodyFontSize * lineHeightPercent / 100)
             Column(verticalArrangement = Arrangement.spacedBy(AppDimens.Space8)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4)) {
                     Row(
-                        modifier = Modifier.weight(1f).then(
-                            if (actorDestination != null && actorDestination != profile) {
-                                Modifier.clickable(role = Role.Button, onClickLabel = ReaderStrings.viewActorProfile) { navigator.onNavigate(actorDestination) }
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = AppDimens.TouchTarget)
+                            .then(
+                                if (actorDestination != null && actorDestination != profile && (actorAvatar != null || name != null || byline.isNotEmpty())) {
+                                    Modifier.contentClickable(onClickLabel = ReaderStrings.viewActorProfile) { navigator.onNavigate(actorDestination) }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        actor?.avatarUrl?.takeIf(String::isNotBlank)?.let { avatar ->
+                        actorAvatar?.let { avatar ->
                             AsyncImage(model = avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(AppDimens.AvatarSizeMedium).clip(CircleShape))
                         }
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(AppDimens.ContentMetadataSpacing)) {
                             if (name != null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4), verticalAlignment = Alignment.CenterVertically) {
                                     Text(name, style = skin.body2.copy(fontWeight = FontWeight.SemiBold), color = skin.onSurface, modifier = Modifier.weight(1f, fill = false))
                                     AuthorBadge(actor.badgeV2.officialBadge(), compact = true)
                                 }
                             }
-                            val byline = listOfNotNull(action, activity.time?.let { formatRelativeTime(it) }).joinToString(" · ")
                             if (byline.isNotEmpty()) Text(byline, style = skin.footnote2, color = skin.onSurfaceVariantSummary)
                         }
                     }
                     moreMenu()
                 }
-                if (item.title.isNotBlank()) Text(item.title, style = skin.title4.copy(fontWeight = FontWeight.SemiBold), color = skin.onSurface)
-                item.summary?.let { summary ->
-                    Text(summary, style = skin.body2, color = skin.onSurfaceVariantSummary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                }
-                activity.quote?.let { quote ->
-                    Text(
-                        quote,
-                        style = skin.body2,
-                        color = skin.onSurfaceVariantSummary,
-                        modifier = Modifier.fillMaxWidth().background(skin.surfaceContainerHigh, RoundedCornerShape(AppDimens.SmallCornerRadius)).padding(AppDimens.Space8),
-                    )
-                }
-                if (showImages && activity.imageUrls.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(if (activity.imageUrls.size == 1) 0.5f else 1f), horizontalArrangement = Arrangement.spacedBy(AppDimens.FeedCardImageSpacing)) {
-                        activity.imageUrls.forEachIndexed { index, url ->
-                            AsyncImage(
-                                model = url,
-                                contentDescription = ReaderStrings.viewAttachedImage(index + 1),
-                                contentScale = ContentScale.Crop,
+                val images = if (showImages) activity.imageUrls else emptyList()
+                if (item.title.isNotBlank() || item.summary != null || activity.quote != null || images.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.FeedCardTitleSpacing)) {
+                        if (item.title.isNotBlank()) {
+                            Text(item.title, style = titleStyle, color = skin.onSurface)
+                        }
+                        item.summary?.let { summary ->
+                            Text(summary, style = bodyStyle, color = skin.onSurfaceVariantSummary, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        }
+                        activity.quote?.let { quote ->
+                            Text(
+                                quote,
+                                style = bodyStyle,
+                                color = skin.onSurfaceVariantSummary,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1.4f)
-                                    .clip(RoundedCornerShape(AppDimens.SmallCornerRadius))
-                                    .clickable(role = Role.Button) { openImage(url) },
+                                    .fillMaxWidth()
+                                    .background(skin.surfaceContainerHigh, RoundedCornerShape(AppDimens.SmallCornerRadius))
+                                    .padding(AppDimens.Space8),
                             )
+                        }
+                        if (images.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(if (images.size == 1) 0.5f else 1f),
+                                horizontalArrangement = Arrangement.spacedBy(AppDimens.FeedCardImageSpacing),
+                            ) {
+                                images.forEachIndexed { index, url ->
+                                    AsyncImage(
+                                        model = url,
+                                        contentDescription = ReaderStrings.viewAttachedImage(index + 1),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1.4f)
+                                            .clip(RoundedCornerShape(AppDimens.SmallCornerRadius))
+                                            .clickable(role = Role.Button) { openImage(url) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    activity.likes?.let { count ->
-                        ActivityStat(Icons.Outlined.ThumbUp, ReaderStrings.likes, count, ReaderStrings.viewLikesDetail) { destination?.let(navigator.onNavigate) }
-                    }
-                    activity.favorites?.let { count ->
-                        ActivityStat(Icons.Outlined.BookmarkBorder, ReaderStrings.saves, count, if (destination is Article) ReaderStrings.manageSavesDetail else null) { destination?.let(navigator.onNavigate) }
-                    }
-                    activity.comments?.let { count ->
-                        val supported = destination is Article || destination is Pin || destination is Question
-                        ActivityStat(Icons.Outlined.ChatBubbleOutline, ReaderStrings.comments, count, if (supported) ReaderStrings.viewComments else null) { destination?.let(onComments) }
+                if (activity.likes != null || activity.favorites != null || activity.comments != null) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        activity.likes?.let { count ->
+                            ActivityStat(
+                                Icons.Outlined.ThumbUp,
+                                ReaderStrings.likes,
+                                count,
+                                clickLabel = ReaderStrings.viewLikesDetail.takeIf { destination != null },
+                            ) {
+                                destination?.let(navigator.onNavigate)
+                            }
+                        }
+                        activity.favorites?.let { count ->
+                            ActivityStat(
+                                Icons.Outlined.BookmarkBorder,
+                                ReaderStrings.saves,
+                                count,
+                                clickLabel = ReaderStrings.manageSavesDetail.takeIf { destination is Article },
+                            ) {
+                                destination?.let(navigator.onNavigate)
+                            }
+                        }
+                        activity.comments?.let { count ->
+                            val supported = destination is Article || destination is Pin || destination is Question
+                            ActivityStat(
+                                Icons.Outlined.ChatBubbleOutline,
+                                ReaderStrings.comments,
+                                count,
+                                clickLabel = ReaderStrings.viewComments.takeIf { supported },
+                            ) {
+                                destination?.let(onComments)
+                            }
+                        }
                     }
                 }
             }
@@ -257,13 +329,21 @@ private fun PeopleActivityCard(
 private fun ActivityStat(icon: ImageVector, label: String, count: Int, clickLabel: String?, onClick: () -> Unit) {
     val skin = LocalAppSkinTokens.current
     Row(
-        modifier = (if (clickLabel == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick))
+        modifier = Modifier
             .heightIn(min = AppDimens.TouchTarget)
+            .widthIn(min = AppDimens.TouchTarget)
+            .then(if (clickLabel == null) Modifier else Modifier.contentClickable(onClickLabel = clickLabel, onClick = onClick))
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = AppDimens.Space4),
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(icon, contentDescription = label, tint = skin.onSurfaceVariantActions, modifier = Modifier.size(AppDimens.IconSizeCompact))
+        AppIcon(
+            icon,
+            contentDescription = label,
+            tint = skin.onSurfaceVariantActions,
+            modifier = Modifier.size(AppDimens.IconSizeCompact),
+        )
         Text(formatCompactCount(count), style = skin.footnote1, color = skin.onSurfaceVariantActions)
     }
 }

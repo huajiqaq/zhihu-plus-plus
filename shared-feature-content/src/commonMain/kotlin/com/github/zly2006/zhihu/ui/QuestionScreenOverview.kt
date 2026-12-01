@@ -18,11 +18,9 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,15 +36,13 @@ import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +50,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.FeedDisplayItem
@@ -68,7 +63,7 @@ import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppMetadataLoadState
 import com.github.zly2006.zhihu.ui.components.AppOutlinedButton
 import com.github.zly2006.zhihu.ui.components.AppTextButton
-import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.util.formatCompactCount
 
 @Composable
@@ -94,18 +89,32 @@ internal fun QuestionOverviewContent(
     onSortChange: (String) -> Unit,
     onSelectAnswer: (FeedDisplayItem) -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space12),
+            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space16),
         verticalArrangement = Arrangement.spacedBy(AppDimens.Space12),
     ) {
-        QuestionHeaderSection(
-            title = title,
-            visitCount = questionDetail?.visitCount,
+        SelectionContainer(modifier = Modifier.questionSelectionWorkaround()) {
+            Text(
+                text = title,
+                style = skin.title2,
+                fontWeight = FontWeight.Bold,
+                color = skin.onSurface,
+                modifier = Modifier.testTag(QUESTION_TITLE_TAG).semantics { heading() },
+            )
+        }
+        if (questionDetail != null) {
+            QuestionMetadata(questionDetail, followerCount, onNavigate)
+        }
+        QuestionPrimaryActions(
             commentCount = questionDetail?.commentCount,
-            followerCount = followerCount.takeIf { questionDetail != null },
+            hasDetails = questionDetail != null,
+            isFollowing = isFollowing,
             onShowComments = onShowComments,
+            onFollowClick = onFollowClick,
+            onWriteAnswerClick = onWriteAnswerClick,
         )
         AppMetadataLoadState(
             isLoading = isLoading,
@@ -116,70 +125,23 @@ internal fun QuestionOverviewContent(
             errorTag = QUESTION_DETAIL_ERROR_TAG,
             retryTag = QUESTION_DETAIL_RETRY_TAG,
         )
-        questionDetail
-            ?.author
-            ?.takeIf {
-                !questionDetail.relationship.isAnonymous &&
-                    it.id.isNotBlank() &&
-                    it.name.isNotBlank()
-            }?.let { author ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(QUESTION_AUTHOR_TAG)
-                        .clickable {
-                            onNavigate(
-                                Person(
-                                    author.id,
-                                    author.urlToken,
-                                    author.name,
-                                ),
-                            )
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage(
-                        model = author.avatarUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(AppDimens.AvatarSizeSmall)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    )
-                    Text(
-                        text = ContentStrings.questionAuthor(author.name),
-                        style = LocalAppSkinTokens.current.body2,
-                        color = LocalAppSkinTokens.current.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
         if (questionDetail != null) {
-            QuestionPrimaryActions(
-                isFollowing = isFollowing,
-                onFollowClick = onFollowClick,
-                onWriteAnswerClick = onWriteAnswerClick,
-            )
-            QuestionAnimatedBodyHeader(
+            QuestionDescription(
                 questionId = questionId,
                 questionContent = questionDetail.detail,
                 questionContentPlainText = questionContentPlainText,
-                topics = questionDetail.topics,
-                onTopicClick = onTopicClick,
                 isExpanded = isExpanded,
                 onToggleExpanded = onToggleExpanded,
-                answerCount = questionDetail.answerCount,
-                currentSort = currentSort,
-                onSortChange = onSortChange,
             )
+            QuestionTopics(questionDetail.topics, onTopicClick)
+            HorizontalDivider(thickness = AppDimens.Hairline, color = skin.surfaceVariant)
+            QuestionAnswerSort(questionDetail.answerCount, currentSort, onSortChange)
         }
         if (items.isNotEmpty()) {
             Text(
                 text = ContentStrings.browseMoreAnswers,
-                style = LocalAppSkinTokens.current.footnote1,
-                color = LocalAppSkinTokens.current.onSurfaceVariantSummary,
+                style = skin.footnote1,
+                color = skin.onSurfaceVariantSummary,
                 modifier = Modifier.semantics { heading() },
             )
             QuestionAnswerStrip(
@@ -191,108 +153,119 @@ internal fun QuestionOverviewContent(
 }
 
 @Composable
-private fun QuestionHeaderSection(
-    title: String,
-    visitCount: Int?,
-    commentCount: Int?,
-    followerCount: Int?,
-    onShowComments: () -> Unit,
+private fun QuestionMetadata(
+    questionDetail: DataHolder.Question,
+    followerCount: Int,
+    onNavigate: (NavDestination) -> Unit,
 ) {
     val skin = LocalAppSkinTokens.current
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppDimens.Space12)) {
-        SelectionContainer(modifier = Modifier.questionSelectionWorkaround()) {
-            Text(
-                text = title,
-                style = if (settingSkinIsMiuix()) skin.title2 else MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = skin.onSurface,
-                modifier = Modifier.testTag(QUESTION_TITLE_TAG),
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.Space4)) {
+        questionDetail.author
+            .takeIf { !questionDetail.relationship.isAnonymous && it.id.isNotBlank() && it.name.isNotBlank() }
+            ?.let { author ->
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = AppDimens.TouchTarget)
+                        .testTag(QUESTION_AUTHOR_TAG)
+                        .contentClickable { onNavigate(Person(author.id, author.urlToken, author.name)) }
+                        .padding(end = AppDimens.Space4),
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(
+                        model = author.avatarUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(AppDimens.AvatarSizeSmall)
+                            .clip(CircleShape)
+                            .background(skin.surfaceVariant),
+                    )
+                    Text(
+                        text = ContentStrings.questionAuthor(author.name),
+                        style = skin.body2,
+                        color = skin.onSurfaceVariantSummary,
+                    )
+                }
+            }
         FlowRow(
             modifier = Modifier.fillMaxWidth().testTag(QUESTION_STATS_TAG),
             horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
-            itemVerticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
         ) {
-            visitCount?.let { StatItem(icon = Icons.Outlined.Visibility, text = ContentStrings.compactViews(it, formatCompactCount(it))) }
-            followerCount?.let { StatItem(icon = Icons.Outlined.Groups, text = ContentStrings.compactFollowers(it, formatCompactCount(it))) }
-            AppTextButton(
-                onClick = onShowComments,
-                contentColor = skin.onSurface,
-                contentPadding = PaddingValues(horizontal = AppDimens.Space4),
-                modifier = Modifier.testTag(QUESTION_COMMENTS_BUTTON_TAG),
-            ) {
-                AppIcon(Icons.AutoMirrored.Filled.Comment, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeSmall))
-                Spacer(Modifier.width(AppDimens.Space4))
-                Text(commentCount?.let { ContentStrings.compactComments(it, formatCompactCount(it)) } ?: ContentStrings.comments, style = skin.footnote1)
-            }
+            val visitCount = questionDetail.visitCount
+            Text(
+                text = ContentStrings.compactViews(visitCount, formatCompactCount(visitCount)),
+                style = skin.footnote2,
+                color = skin.onSurfaceVariantSummary,
+            )
+            Text(
+                text = ContentStrings.compactFollowers(followerCount, formatCompactCount(followerCount)),
+                style = skin.footnote2,
+                color = skin.onSurfaceVariantSummary,
+            )
         }
     }
 }
 
 @Composable
 private fun QuestionPrimaryActions(
+    commentCount: Int?,
+    hasDetails: Boolean,
     isFollowing: Boolean,
+    onShowComments: () -> Unit,
     onFollowClick: () -> Unit,
     onWriteAnswerClick: () -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
+    val actionTarget = Modifier.heightIn(min = AppDimens.TouchTarget)
+    val actionPadding = PaddingValues(horizontal = AppDimens.Space12, vertical = AppDimens.Space8)
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
         verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        AppButton(
-            onClick = onWriteAnswerClick,
-            modifier = Modifier.width(IntrinsicSize.Max).heightIn(min = AppDimens.TouchTarget).testTag(QUESTION_WRITE_ANSWER_BUTTON_TAG),
+        AppTextButton(
+            onClick = onShowComments,
+            modifier = actionTarget.testTag(QUESTION_COMMENTS_BUTTON_TAG),
+            contentColor = skin.onSurface,
+            contentPadding = actionPadding,
         ) {
-            AppIcon(Icons.Filled.Edit, contentDescription = null)
+            AppIcon(Icons.AutoMirrored.Filled.Comment, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeCompact))
             Spacer(Modifier.width(AppDimens.Space8))
-            Text(ContentStrings.writeAnswer)
+            Text(
+                text = commentCount?.let { ContentStrings.compactComments(it, formatCompactCount(it)) } ?: ContentStrings.comments,
+                style = skin.footnote1,
+            )
         }
-        AppOutlinedButton(
-            onClick = onFollowClick,
-            modifier =
-                Modifier.width(IntrinsicSize.Max).heightIn(min = AppDimens.TouchTarget).testTag(QUESTION_FOLLOW_BUTTON_TAG).semantics {
+        if (hasDetails) {
+            AppOutlinedButton(
+                onClick = onFollowClick,
+                modifier = actionTarget.testTag(QUESTION_FOLLOW_BUTTON_TAG).semantics {
                     selected = isFollowing
                     contentDescription = if (isFollowing) ContentStrings.unfollow else ContentStrings.followQuestion
                 },
-            containerColor = if (isFollowing) {
-                MaterialTheme.colorScheme.tertiaryContainer
-            } else {
-                null
-            },
-            contentColor = if (isFollowing) {
-                MaterialTheme.colorScheme.onTertiaryContainer
-            } else {
-                null
-            },
-        ) {
-            AppIcon(
-                imageVector = if (isFollowing) Icons.Filled.Check else Icons.Filled.Add,
-                contentDescription = null,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(if (isFollowing) ContentStrings.following else ContentStrings.followQuestion)
+                containerColor = if (isFollowing) skin.secondaryVariant else Color.Transparent,
+                contentColor = if (isFollowing) skin.onSecondaryVariant else skin.primary,
+            ) {
+                AppIcon(
+                    imageVector = if (isFollowing) Icons.Filled.Check else Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(AppDimens.IconSizeCompact),
+                )
+                Spacer(Modifier.width(AppDimens.Space8))
+                Text(if (isFollowing) ContentStrings.following else ContentStrings.followQuestion, style = skin.footnote1)
+            }
+            AppButton(
+                onClick = onWriteAnswerClick,
+                modifier = actionTarget.testTag(QUESTION_WRITE_ANSWER_BUTTON_TAG),
+                contentPadding = actionPadding,
+            ) {
+                AppIcon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeCompact))
+                Spacer(Modifier.width(AppDimens.Space8))
+                Text(ContentStrings.writeAnswer, style = skin.footnote1)
+            }
         }
-    }
-}
-
-@Composable
-private fun StatItem(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
-    val skin = LocalAppSkinTokens.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier,
-    ) {
-        AppIcon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(AppDimens.IconSizeSmall),
-            tint = skin.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.width(AppDimens.Space4))
-        Text(text = text, style = skin.footnote1, color = skin.onSurfaceVariantSummary)
     }
 }

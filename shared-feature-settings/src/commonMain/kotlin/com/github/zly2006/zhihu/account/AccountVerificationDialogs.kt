@@ -41,27 +41,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.DialogProperties
 import com.github.zly2006.zhihu.data.feedbackText
 import com.github.zly2006.zhihu.i18n.AccountStrings
 import com.github.zly2006.zhihu.navigation.requestLoginNavigation
 import com.github.zly2006.zhihu.platform.exportTestTagsForUiAutomation
 import com.github.zly2006.zhihu.platform.rememberPlainTextClipboard
-import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppCompactTopBar
 import com.github.zly2006.zhihu.ui.components.AppDialog
 import com.github.zly2006.zhihu.ui.components.AppWindowDialog
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppScaffold
-import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.RegisterOverlayBlur
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,20 +64,6 @@ fun AccountVerificationDialogs(
     visible: Boolean = true,
     onLogin: () -> Unit = ::requestLoginNavigation,
 ) {
-    val browser = client.browserVerification
-    if (browser != null) {
-        if (!visible) return
-        val verification by key(client) { browser.collectAsState() }
-        verification?.let {
-            key(it) { BrowserVerificationDialog(it) }
-            return
-        }
-        val restoreRequired by client.browserCommentRestoreRequired.collectAsState()
-        if (restoreRequired) {
-            key(client) { BrowserCommentRecoveryDialog(client) }
-            return
-        }
-    }
     val state by client.verificationState.collectAsState()
     val loginPrompt by client.loginPrompt.collectAsState()
     if (visible && loginPrompt == SessionExpiryPrompt.SHOWING && state.phase == HumanVerificationPhase.ACTIVE) {
@@ -102,8 +81,6 @@ fun AccountVerificationDialogs(
         )
         return
     }
-    if (browser != null) return
-
     val feedback by client.http403Log.pendingFeedback.collectAsState()
     val copyText = rememberPlainTextClipboard()
     val url = state.url
@@ -262,97 +239,4 @@ fun AccountVerificationDialogs(
             )
         }
     }
-}
-
-@Composable
-private fun BrowserCommentRecoveryDialog(client: ZhihuAccountClient) {
-    val store = rememberZhihuAccountStore()
-    val scope = rememberCoroutineScope()
-    var dismissed by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    if (dismissed) return
-    AppDialog(
-        title = AccountStrings.webRestoreIdentity,
-        summary = if (failed) AccountStrings.webRestoreIdentityFailed else AccountStrings.webRestoreIdentitySummary,
-        confirmText = if (busy) AccountStrings.verificationConfirming else AccountStrings.webRestoreIdentity,
-        confirmEnabled = !busy,
-        dismissText = AccountStrings.later,
-        onDismissRequest = { if (!busy) dismissed = true },
-        onConfirm = {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                busy = true
-                failed = false
-                try {
-                    failed = !store.restoreBrowserCommentIdentity(client)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    failed = true
-                } finally {
-                    busy = false
-                }
-            }
-        },
-        modifier = Modifier.testTag("web_comment_identity_restore"),
-    )
-}
-
-@Composable
-private fun BrowserVerificationDialog(verification: ZhihuAccountClient.BrowserVerification) {
-    val scope = rememberCoroutineScope()
-    var failure by remember { mutableStateOf<(() -> String)?>(null) }
-
-    fun dismiss() {
-        scope.cancel()
-        verification.dismiss()
-    }
-
-    AppAlertDialog(
-        onDismissRequest = ::dismiss,
-        modifier = Modifier.testTag("web_verification_prompt"),
-        title = { Text(AccountStrings.verificationRequiredTitle) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(AppDimens.Space8)) {
-                Text(AccountStrings.webChallengeInstructions)
-                AppButton(
-                    text = AccountStrings.webChallengeOpen,
-                    onClick = {
-                        if (verification.open()) failure = null else failure = { AccountStrings.webChallengeOpenFailed }
-                    },
-                    enabled = !verification.checking,
-                    modifier = Modifier.testTag("web_verification_open"),
-                )
-                failure?.let {
-                    Text(it(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = {
-            AppTextButton(
-                text = if (verification.checking) AccountStrings.verificationConfirming else AccountStrings.webChallengeAuthorized,
-                enabled = verification.opened && !verification.checking,
-                onClick = {
-                    failure = null
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        try {
-                            if (!verification.check()) failure = { AccountStrings.verificationNotConfirmed }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            failure = { AccountStrings.webChallengeCheckFailed }
-                        }
-                    }
-                },
-                modifier = Modifier.testTag("web_verification_check"),
-            )
-        },
-        dismissButton = {
-            AppTextButton(
-                text = AccountStrings.cancel,
-                onClick = ::dismiss,
-                modifier = Modifier.testTag("web_verification_cancel"),
-            )
-        },
-    )
 }

@@ -22,8 +22,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,7 +62,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -75,17 +76,14 @@ import com.github.zly2006.zhihu.markdown.rememberMarkdownImageModel
 import com.github.zly2006.zhihu.platform.rememberImagePreviewOpener
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppAlertDialog
-import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.AppTextField
 import com.github.zly2006.zhihu.ui.components.RecordedVoiceComment
 import com.github.zly2006.zhihu.ui.components.VoiceCommentPlayer
 import com.github.zly2006.zhihu.ui.components.VoiceCommentRecorder
-import com.github.zly2006.zhihu.viewmodel.CommentItem
 import com.github.zly2006.zhihu.viewmodel.comment.CommentImageAttachment
 import com.github.zly2006.zhihu.viewmodel.comment.CommentSticker
 import com.github.zly2006.zhihu.viewmodel.comment.MentionCandidate
@@ -98,87 +96,84 @@ internal fun CommentScreenTools(
     isSending: Boolean,
     isUploadingImage: Boolean,
     isUploadingVoice: Boolean,
-    commentInputBarColor: Color,
     uploadedVoiceId: String?,
     stopVoiceRecording: () -> Unit,
     requestVoicePermission: () -> Unit,
     launchImagePicker: (() -> Unit)?,
     onMentionClick: () -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4)
+            .padding(start = AppDimens.PageHorizontalPadding, end = AppDimens.PageHorizontalPadding, bottom = AppDimens.Space8)
+            .clip(RoundedCornerShape(AppDimens.InputCornerRadius))
+            .background(skin.surfaceContainerHigh)
+            .padding(horizontal = AppDimens.Space4)
             .testTag(COMMENT_TOOLS_ROW_TAG),
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4),
         verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (voiceRecorder.isSupported) {
             if (voiceRecorder.isBusy) {
-                AppSpinner(size = AppDimens.IconSizeCompact)
-                AppIconButton(onClick = voiceRecorder::cancel, modifier = Modifier.size(AppDimens.TouchTarget)) {
+                AppSpinner(size = AppDimens.IconSizeCompact, color = skin.onSurfaceVariantActions)
+                CommentComposerAction(onClick = voiceRecorder::cancel) {
                     AppIcon(Icons.Default.Close, contentDescription = CommentsStrings.removeVoice)
                 }
             } else if (voiceRecorder.isRecording) {
-                AppIconButton(
+                CommentComposerAction(
                     onClick = { stopVoiceRecording() },
                     enabled = !voiceRecorder.isBusy,
-                    modifier = Modifier
-                        .size(AppDimens.TouchTarget)
-                        .testTag(COMMENT_VOICE_RECORD_BUTTON_TAG),
+                    modifier = Modifier.testTag(COMMENT_VOICE_RECORD_BUTTON_TAG),
                 ) {
                     AppIcon(
                         Icons.Filled.Stop,
                         contentDescription = CommentsStrings.stopRecording,
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = skin.error,
                     )
                 }
-                AppIconButton(onClick = voiceRecorder::cancel, modifier = Modifier.size(AppDimens.TouchTarget)) {
+                CommentComposerAction(onClick = voiceRecorder::cancel) {
                     AppIcon(Icons.Default.Close, contentDescription = CommentsStrings.removeVoice)
                 }
                 Text(
                     text = CommentsStrings.recordingSeconds((recordingElapsedMs / 1000).coerceAtLeast(0).toInt()),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    style = skin.footnote1,
+                    color = skin.error,
                 )
             } else {
-                AppButton(
+                AppTextButton(
                     onClick = { requestVoicePermission() },
                     enabled = !isSending && !isUploadingImage && !isUploadingVoice && !voiceRecorder.isBusy,
                     modifier = Modifier
                         .heightIn(min = AppDimens.TouchTarget)
                         .testTag(COMMENT_VOICE_BUTTON_TAG),
-                    shape = MaterialTheme.shapes.medium,
-                    containerColor = commentInputBarColor,
-                    contentColor = if (uploadedVoiceId != null) LocalAppSkinTokens.current.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentColor = if (uploadedVoiceId != null) skin.onSurface else skin.onSurfaceVariantActions,
                     contentPadding = PaddingValues(horizontal = AppDimens.Space12, vertical = AppDimens.Space8),
                 ) {
                     AppIcon(Icons.Outlined.Mic, contentDescription = CommentsStrings.recordVoiceComment)
                     Spacer(modifier = Modifier.width(AppDimens.Space4))
-                    Text(CommentsStrings.voice, style = LocalAppSkinTokens.current.footnote2)
+                    Text(CommentsStrings.voice, style = skin.footnote1)
                 }
             }
         }
         if (launchImagePicker != null) {
-            AppButton(
+            AppTextButton(
                 onClick = launchImagePicker,
                 enabled = !isUploadingImage && !isSending,
                 modifier = Modifier
                     .heightIn(min = AppDimens.TouchTarget)
                     .testTag(COMMENT_IMAGE_BUTTON_TAG),
-                shape = MaterialTheme.shapes.medium,
-                containerColor = commentInputBarColor,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentColor = skin.onSurfaceVariantActions,
                 contentPadding = PaddingValues(horizontal = AppDimens.Space12, vertical = AppDimens.Space8),
             ) {
                 if (isUploadingImage) {
-                    AppSpinner(size = AppDimens.IconSizeCompact)
+                    AppSpinner(size = AppDimens.IconSizeCompact, color = skin.onSurfaceVariantActions)
                 } else {
                     AppIcon(Icons.Outlined.Image, contentDescription = CommentsStrings.addImage)
                 }
                 Spacer(modifier = Modifier.width(AppDimens.Space4))
-                Text(CommentsStrings.image, style = LocalAppSkinTokens.current.footnote2)
+                Text(CommentsStrings.image, style = skin.footnote1)
             }
         }
         if (!voiceRecorder.isSupported || launchImagePicker == null) {
@@ -188,23 +183,22 @@ internal fun CommentScreenTools(
                     !voiceRecorder.isSupported -> CommentsStrings.recordingUnavailable
                     else -> CommentsStrings.imagePickerUnavailable
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = skin.footnote2,
+                color = skin.onSurfaceVariantSummary,
             )
         }
-        AppButton(
+        AppTextButton(
             onClick = onMentionClick,
             enabled = !isSending,
             modifier = Modifier
                 .heightIn(min = AppDimens.TouchTarget)
                 .testTag(COMMENT_MENTION_BUTTON_TAG),
-            shape = MaterialTheme.shapes.medium,
-            containerColor = commentInputBarColor,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            contentColor = skin.onSurfaceVariantActions,
             contentPadding = PaddingValues(horizontal = AppDimens.Space12, vertical = AppDimens.Space8),
         ) {
             AppIcon(Icons.Outlined.AlternateEmail, contentDescription = CommentsStrings.mentionUser)
             Spacer(modifier = Modifier.width(AppDimens.Space4))
-            Text(CommentsStrings.mention, style = LocalAppSkinTokens.current.footnote2)
+            Text(CommentsStrings.mention, style = skin.footnote1)
         }
     }
 }
@@ -220,17 +214,16 @@ internal fun CommentScreenVoicePreview(
     uploadRecordedVoice: () -> Unit,
     discardRecordedVoice: () -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIconButton(
+        CommentComposerAction(
             onClick = { voicePreviewPlayer.toggle(voice.filePath) },
-            modifier = Modifier
-                .size(32.dp)
-                .testTag(COMMENT_VOICE_PREVIEW_TAG),
+            modifier = Modifier.testTag(COMMENT_VOICE_PREVIEW_TAG),
         ) {
             AppIcon(
                 imageVector = if (voicePreviewPlayer.playingUrl == voice.filePath) {
@@ -248,31 +241,32 @@ internal fun CommentScreenVoicePreview(
         }
         Text(
             text = "${(voice.durationMs / 1000).coerceAtLeast(0)}″",
-            style = MaterialTheme.typography.bodyMedium,
+            style = skin.body2,
         )
         Spacer(modifier = Modifier.width(8.dp))
         when {
             isUploadingVoice -> {
-                AppSpinner(size = 14.dp)
+                AppSpinner(size = 14.dp, color = skin.onSurfaceVariantActions)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = CommentsStrings.voiceUploading,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = skin.footnote1,
+                    color = skin.onSurfaceVariantSummary,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
 
             uploadedVoiceId != null -> Text(
                 text = CommentsStrings.voiceReady,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
+                style = skin.footnote1,
+                color = skin.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
 
             voiceUploadError != null -> AppTextButton(
                 text = CommentsStrings.retryUpload,
                 onClick = { uploadRecordedVoice() },
+                contentColor = skin.onSurface,
                 enabled = !isSending,
                 modifier = Modifier
                     .testTag(COMMENT_VOICE_UPLOAD_RETRY_TAG)
@@ -284,17 +278,15 @@ internal fun CommentScreenVoicePreview(
 
             else -> Text(
                 text = CommentsStrings.waitingToUpload,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = skin.footnote1,
+                color = skin.onSurfaceVariantSummary,
             )
         }
         Spacer(modifier = Modifier.weight(1f))
-        AppIconButton(
+        CommentComposerAction(
             onClick = { discardRecordedVoice() },
             enabled = !isUploadingVoice,
-            modifier = Modifier
-                .size(32.dp)
-                .testTag(COMMENT_VOICE_DELETE_TAG),
+            modifier = Modifier.testTag(COMMENT_VOICE_DELETE_TAG),
         ) {
             AppIcon(
                 Icons.Default.Close,
@@ -318,11 +310,12 @@ internal fun CommentScreenPendingAttachments(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             pendingImages.forEach { image ->
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
                         model = rememberMarkdownImageModel(image.url),
                         contentDescription = CommentsStrings.pendingImage,
@@ -335,11 +328,8 @@ internal fun CommentScreenPendingAttachments(
                             ),
                         contentScale = ContentScale.Crop,
                     )
-                    AppIconButton(
+                    CommentComposerAction(
                         onClick = { onRemoveImage(image) },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(20.dp),
                     ) {
                         AppIcon(
                             Icons.Default.Close,
@@ -356,11 +346,12 @@ internal fun CommentScreenPendingAttachments(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             pendingStickers.forEach { sticker ->
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
                         model = sticker.commentUrl,
                         contentDescription = sticker.title.ifBlank { CommentsStrings.pendingSticker },
@@ -373,11 +364,8 @@ internal fun CommentScreenPendingAttachments(
                             ),
                         contentScale = ContentScale.Fit,
                     )
-                    AppIconButton(
+                    CommentComposerAction(
                         onClick = { onRemoveSticker(sticker) },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(20.dp),
                     ) {
                         AppIcon(
                             Icons.Default.Close,
@@ -476,16 +464,18 @@ internal fun CommentScreenMentionPicker(
 
 @Composable
 internal fun ColumnScope.CommentScreenReplyBanner(
-    replyToComment: CommentItem?,
+    replyLabel: String?,
     onCancelReply: () -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     AnimatedVisibility(
-        visible = replyToComment != null,
+        visible = replyLabel != null,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            color = skin.surfaceContainer,
+            contentColor = skin.onSurface,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(COMMENT_REPLY_BANNER_TAG),
@@ -493,39 +483,30 @@ internal fun ColumnScope.CommentScreenReplyBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = AppDimens.PageHorizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppIcon(
                     Icons.AutoMirrored.Filled.Reply,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = skin.onSurfaceVariantActions,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = CommentsStrings.replyToAuthor(
-                        replyToComment
-                            ?.item
-                            ?.author
-                            ?.name
-                            .orEmpty(),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    text = replyLabel.orEmpty(),
+                    style = skin.footnote1,
+                    color = skin.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                AppIconButton(
+                CommentComposerAction(
                     onClick = onCancelReply,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .testTag(COMMENT_CANCEL_REPLY_TAG),
+                    modifier = Modifier.testTag(COMMENT_CANCEL_REPLY_TAG),
                 ) {
                     AppIcon(
                         Icons.Default.Close,
                         contentDescription = CommentsStrings.cancelReply,
                         modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }

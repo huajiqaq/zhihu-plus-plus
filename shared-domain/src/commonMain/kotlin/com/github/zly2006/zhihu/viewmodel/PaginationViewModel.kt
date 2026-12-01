@@ -61,6 +61,7 @@ import com.github.zly2006.zhihu.util.DisplayFailure
 import com.github.zly2006.zhihu.util.HttpStatusException
 import com.github.zly2006.zhihu.util.raiseForStatus
 import com.github.zly2006.zhihu.util.signZhihuFetchRequest
+import com.github.zly2006.zhihu.viewmodel.comment.applyCommentAppHeaders
 import com.github.zly2006.zhihu.viewmodel.filter.FilterableContent
 import io.ktor.client.HttpClient
 import io.ktor.client.call.NoTransformationFoundException
@@ -72,11 +73,13 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.ContentType
+import io.ktor.http.DEFAULT_PORT
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
 import io.ktor.http.contentType
+import io.ktor.http.encodedPath
 import kotlin.reflect.KType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +105,7 @@ import kotlinx.serialization.serializer
 
 abstract class PaginationViewModel<T : Any>(
     val dataType: KType,
+    private val retainPagingOnRefreshFailure: Boolean = false,
 ) : ViewModel() {
     val allData = mutableStateListOf<T>()
     val debugData: MutableList<JsonElement> = mutableListOf()
@@ -114,11 +118,14 @@ abstract class PaginationViewModel<T : Any>(
     protected var lastPaging: ZhihuPaging? by mutableStateOf(null)
     protected var isRefreshPending by mutableStateOf(false)
         protected set
+    val isRefreshingPage: Boolean get() = isLoading && isRefreshPending
     open val isEnd: Boolean get() = lastPaging?.isEnd == true
     open val hasNextPage: Boolean get() = lastPaging?.let { !it.isEnd && it.next.isNotBlank() } == true
     val pageGeneration: Int get() = pagingGeneration
     protected abstract val initialUrl: String
     private var currentJob: Job? = null
+    private var pagingBeforeRefresh: ZhihuPaging? = null
+    private var retryFirstPage = false
     protected var pagingGeneration = 0
         private set
     protected open val shouldLogDecodeFailures: Boolean = true
@@ -135,6 +142,8 @@ abstract class PaginationViewModel<T : Any>(
 
     /** 重置一轮分页但不发请求；混合推荐需要同时重置两个来源后再并行加载。 */
     internal open fun resetForRefresh() {
+        if (retainPagingOnRefreshFailure && !isRefreshPending) pagingBeforeRefresh = lastPaging
+        retryFirstPage = false
         pagingGeneration++
         currentJob?.cancel()
         currentJob = null
@@ -261,6 +270,7 @@ abstract class PaginationViewModel<T : Any>(
     /** 下拉、刷新按钮和追加共用同一个任务，刷新可以取消整条旧分页链。 */
     protected fun launchPageRequest(environment: PaginationEnvironment): Job? {
         if (isLoading || isEnd) return null
+        retryFirstPage = false
         errorText = null
         isLoading = true
         val generation = pagingGeneration
@@ -281,11 +291,17 @@ abstract class PaginationViewModel<T : Any>(
 
     open fun retry(environment: PaginationEnvironment) {
         if (errorText == null) return
+        if (retryFirstPage) resetForRefresh()
         loadMore(environment)
     }
 
     protected fun errorHandle(e: Exception) {
         if (e !is CancellationException) {
+            if (retainPagingOnRefreshFailure && isRefreshPending && pagingBeforeRefresh != null) {
+                lastPaging = pagingBeforeRefresh
+                isRefreshPending = false
+                retryFirstPage = true
+            }
             errorText = zhihuFetchFailureText(e)
             isLoading = false
         }
@@ -354,8 +370,8 @@ internal fun zhihuFetchFailureText(error: Exception): () -> String = when (error
             ?.let { detail -> { detail } } ?: DomainStrings::networkFailed
 }
 
-/** 只有这个无查询参数的移动端想法详情已映射为网页桥的只读操作。 */
 private val browserGuestPinUrl = Regex("https://api[.]zhihu[.]com/v2/pins/[1-9][0-9]{0,18}")
+private val sentenceCommentListPath = Regex("/api/v4/comment_v5/(?:answers|articles)/[0-9]+/(?:root_comment|segment_comment|segment/root_comment)")
 
 interface ZhihuApiEnvironment {
     val accountClient: ZhihuAccountClient?
@@ -387,7 +403,7 @@ interface ZhihuApiEnvironment {
         val owner = accountClient
         if (owner != null && !owner.load().login) {
             val guestProfileAllowed = profile != ZhihuRequestProfile.Mobile ||
-                (owner.accountStore.usesBrowserSession && method == HttpMethod.Get && browserGuestPinUrl.matches(url))
+                (owner.accountStore.isBrowserPlatform && method == HttpMethod.Get && browserGuestPinUrl.matches(url))
             if (!allowGuestAccess || !guestProfileAllowed) throw ZhihuLoginRequiredException()
         }
         return if (owner != null) {
@@ -420,6 +436,12 @@ interface ZhihuApiEnvironment {
             url {
                 protocol = URLProtocol.HTTPS
                 if (include.isNotEmpty()) parameters["include"] = include
+            }
+            val target = this.url
+            if (target.host == "www.zhihu.com" && (target.port == DEFAULT_PORT || target.port == URLProtocol.HTTPS.defaultPort) &&
+                sentenceCommentListPath.matches(target.encodedPath)
+            ) {
+                applyCommentAppHeaders()
             }
         }
         response.raiseForStatus()
@@ -520,9 +542,7 @@ suspend fun ZhihuApiEnvironment.addReadHistory(
     contentToken: String,
     contentTypeName: String,
 ) {
-    // Web 由桥的独立历史写授权控制；未授权会拒绝，而不是因页面无 Cookie 永久跳过。
-    val browserSession = accountClient?.accountStore?.usesBrowserSession == true
-    if (!platformSettingsStore().getBoolean(HISTORY_RECORDING_ENABLED_KEY, true) || (!browserSession && authenticatedCookies()["d_c0"] == null)) return
+    if (!platformSettingsStore().getBoolean(HISTORY_RECORDING_ENABLED_KEY, true) || authenticatedCookies()["d_c0"] == null) return
     runCatching {
         postSigned("https://www.zhihu.com/api/v4/read_history/add") {
             contentType(ContentType.Application.Json)

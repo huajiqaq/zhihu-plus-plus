@@ -18,22 +18,17 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -48,7 +43,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,6 +59,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -74,7 +71,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -84,16 +80,35 @@ import com.github.zly2006.zhihu.i18n.CommentsStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppCheckbox
 import com.github.zly2006.zhihu.ui.components.AppDimens
+import com.github.zly2006.zhihu.ui.components.AppFilledTonalIconButton
 import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppSelectionDropdownMenu
 import com.github.zly2006.zhihu.ui.components.AppSelectionOption
 import com.github.zly2006.zhihu.ui.components.AppSpinner
-import com.github.zly2006.zhihu.viewmodel.CommentItem
+import com.github.zly2006.zhihu.ui.components.AppTextButton
+import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.viewmodel.comment.CommentLinkInfo
 import com.github.zly2006.zhihu.viewmodel.comment.CommentMention
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** 编辑器内次级动作共用无独立玻璃背景的原生按钮和完整触区。 */
+@Composable
+internal fun CommentComposerAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentColor: Color = LocalAppSkinTokens.current.onSurfaceVariantActions,
+    content: @Composable () -> Unit,
+) {
+    AppTextButton(
+        onClick = onClick,
+        modifier = modifier.size(AppDimens.TouchTarget),
+        enabled = enabled,
+        contentColor = contentColor,
+        contentPadding = PaddingValues(0.dp),
+    ) { content() }
+}
 
 /** 输入行：表情/键盘切换、能渲染 @ 与链接标题的输入框、发送按钮。 */
 @Composable
@@ -104,7 +119,7 @@ internal fun CommentScreenInputRow(
     mentions: List<CommentMention>,
     commentLinkTitles: Map<String, CommentLinkInfo>,
     requestCommentLinkTitles: (List<String>) -> Unit,
-    replyToComment: CommentItem?,
+    replyToAuthor: String?,
     showEmojiPicker: Boolean,
     onShowEmojiPickerChange: (Boolean) -> Unit,
     onInputFocusChange: (Boolean) -> Unit,
@@ -114,7 +129,9 @@ internal fun CommentScreenInputRow(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val commentAccentColor = MaterialTheme.colorScheme.primary
+    val skin = LocalAppSkinTokens.current
+    val miuix = settingSkinIsMiuix()
+    val commentAccentColor = if (miuix) skin.onSurface else skin.primary
     val mentionNames = remember(mentions) {
         mentions.map { it.name }.filter { it.isNotBlank() }
     }
@@ -156,11 +173,11 @@ internal fun CommentScreenInputRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp, max = 140.dp)
-            .padding(8.dp),
+            .padding(start = AppDimens.PageHorizontalPadding, end = AppDimens.PageHorizontalPadding, top = AppDimens.Space8),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIconButton(
+        CommentComposerAction(
             onClick = {
                 if (showEmojiPicker) {
                     onShowEmojiPickerChange(false)
@@ -172,9 +189,8 @@ internal fun CommentScreenInputRow(
                     onShowEmojiPickerChange(true)
                 }
             },
-            modifier = Modifier
-                .size(40.dp)
-                .testTag(COMMENT_EMOJI_BUTTON_TAG),
+            modifier = Modifier.testTag(COMMENT_EMOJI_BUTTON_TAG),
+            contentColor = if (showEmojiPicker) skin.onSurface else skin.onSurfaceVariantActions,
         ) {
             AppIcon(
                 imageVector = if (showEmojiPicker) {
@@ -187,101 +203,86 @@ internal fun CommentScreenInputRow(
                 } else {
                     CommentsStrings.chooseEmoji
                 },
-                tint = if (showEmojiPicker) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
             )
         }
-        Spacer(modifier = Modifier.width(4.dp))
 
         BasicTextField(
             state = commentFieldState,
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            cursorBrush = SolidColor(commentAccentColor),
             inputTransformation = commentInputGuard,
             outputTransformation = commentOutputTransformation,
             onTextLayout = { getLayout -> commentInputTextLayout = getLayout() },
             scrollState = commentInputScrollState,
-            textStyle = TextStyle.Default.copy(
-                fontSize = 16.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-            ),
+            textStyle = skin.main.copy(color = skin.onSurface),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = AppDimens.TouchTarget, max = 140.dp)
+                .clip(RoundedCornerShape(AppDimens.InputCornerRadius))
+                .background(skin.surfaceContainerHigh)
                 .semantics {
-                    contentDescription = replyToComment
-                        ?.item
-                        ?.author
-                        ?.name
-                        ?.let { CommentsStrings.replyToCommentDescription(it) } ?: CommentsStrings.commentContent
+                    contentDescription = replyToAuthor?.let { CommentsStrings.replyToCommentDescription(it) } ?: CommentsStrings.commentContent
                 }.focusRequester(commentInputFocusRequester)
                 .onFocusChanged {
                     onInputFocusChange(it.isFocused)
                     if (it.isFocused) onShowEmojiPickerChange(false)
-                }.testTag(COMMENT_INPUT_TAG)
-                .clipToBounds()
-                .drawWithContent {
-                    drawContent()
-                    val layout = commentInputTextLayout ?: return@drawWithContent
-                    val scroll = commentInputScrollState.value
-                    emojiInputRunsLocal@ for (run in commentInputEmojiRuns) {
-                        if (run.transformedEnd > layout.layoutInput.text.length) {
-                            continue@emojiInputRunsLocal
-                        }
-                        val bitmap = emojiInputBitmaps[run.inlineKey]
-                            ?: continue@emojiInputRunsLocal
-                        val box = layout.getBoundingBox(run.transformedStart)
-                        val side = min(box.width, box.height)
-                        if (side <= 0f) continue@emojiInputRunsLocal
-                        drawImage(
-                            image = bitmap,
-                            srcOffset = IntOffset.Zero,
-                            srcSize = IntSize(bitmap.width, bitmap.height),
-                            dstOffset = IntOffset(
-                                (box.left + (box.width - side) / 2f).roundToInt(),
-                                (box.top + (box.height - side) / 2f - scroll).roundToInt(),
-                            ),
-                            dstSize = IntSize(side.roundToInt(), side.roundToInt()),
-                            filterQuality = FilterQuality.Medium,
-                        )
-                    }
-                },
+                }.testTag(COMMENT_INPUT_TAG),
             decorator = TextFieldDecorator { inner ->
-                Box {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = AppDimens.Space12, vertical = AppDimens.Space8),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     if (commentFieldState.text.isEmpty()) {
                         Text(
-                            if (replyToComment != null) {
-                                CommentsStrings.replyPlaceholder(replyToComment.item.author.name)
-                            } else {
-                                CommentsStrings.commentPlaceholder
-                            },
-                            fontSize = 16.sp,
+                            replyToAuthor?.let { CommentsStrings.replyPlaceholder(it) } ?: CommentsStrings.commentPlaceholder,
+                            style = skin.main,
+                            color = skin.onSurfaceVariantSummary,
                         )
                     }
-                    inner()
+                    Box(
+                        Modifier.fillMaxWidth().clipToBounds().drawWithContent {
+                            drawContent()
+                            val layout = commentInputTextLayout ?: return@drawWithContent
+                            val scroll = commentInputScrollState.value
+                            for (run in commentInputEmojiRuns) {
+                                if (run.transformedEnd > layout.layoutInput.text.length) continue
+                                val bitmap = emojiInputBitmaps[run.inlineKey] ?: continue
+                                val box = layout.getBoundingBox(run.transformedStart)
+                                val side = min(box.width, box.height)
+                                if (side <= 0f) continue
+                                drawImage(
+                                    image = bitmap,
+                                    srcOffset = IntOffset.Zero,
+                                    srcSize = IntSize(bitmap.width, bitmap.height),
+                                    dstOffset = IntOffset(
+                                        (box.left + (box.width - side) / 2f).roundToInt(),
+                                        (box.top + (box.height - side) / 2f - scroll).roundToInt(),
+                                    ),
+                                    dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                                    filterQuality = FilterQuality.Medium,
+                                )
+                            }
+                        },
+                    ) { inner() }
                 }
             },
         )
-        AppIconButton(
+        AppFilledTonalIconButton(
             onClick = onSend,
-            modifier = Modifier
-                .size(24.dp)
-                .testTag(COMMENT_SEND_BUTTON_TAG),
+            modifier = Modifier.size(AppDimens.TouchTarget).testTag(COMMENT_SEND_BUTTON_TAG),
             enabled = sendEnabled,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = if (miuix) skin.onSurface else skin.primary,
+                contentColor = if (miuix) skin.surfaceContainer else skin.onPrimary,
+                disabledContainerColor = skin.surfaceContainerHigh,
+                disabledContentColor = skin.disabledOnSurface,
+            ),
         ) {
             if (isSending) {
-                AppSpinner(size = 16.dp, color = MaterialTheme.colorScheme.primary)
+                AppSpinner(size = AppDimens.IconSizeCompact, color = LocalContentColor.current)
             } else {
                 AppIcon(
                     Icons.AutoMirrored.Outlined.Send,
                     contentDescription = CommentsStrings.sendComment,
-                    tint = if (commentFieldState.text.isNotBlank()) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    },
                 )
             }
         }
@@ -305,14 +306,17 @@ internal fun CommentScreenOptionsRow(
     commentToolsVisible: Boolean,
     onToggleCommentTools: () -> Unit,
 ) {
-    BoxWithConstraints(
+    val skin = LocalAppSkinTokens.current
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AppDimens.PageHorizontalPadding),
+            .testTag("comment_options_row")
+            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space8),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val syncMaxWidth = (maxWidth - AppDimens.TouchTarget * 2 - AppDimens.Space12).coerceAtLeast(AppDimens.Space32)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (syncToPin != null) {
@@ -320,8 +324,8 @@ internal fun CommentScreenOptionsRow(
                 Box {
                     Row(
                         modifier = Modifier
-                            .widthIn(max = syncMaxWidth)
                             .heightIn(min = AppDimens.TouchTarget)
+                            .clip(RoundedCornerShape(AppDimens.InputCornerRadius))
                             .testTag(COMMENT_SYNC_PIN_TAG)
                             .toggleable(value = syncToPin || showRange, enabled = enabled, role = Role.Checkbox) { checked ->
                                 if (checked) showRange = true else onSyncToPinChange(false, false)
@@ -332,9 +336,14 @@ internal fun CommentScreenOptionsRow(
                             checked = syncToPin || showRange,
                             onCheckedChange = null,
                             enabled = enabled,
-                            modifier = Modifier.size(32.dp).clearAndSetSemantics {},
+                            modifier = Modifier.size(AppDimens.IconSizeMedium).clearAndSetSemantics {},
                         )
-                        Text(CommentsStrings.alsoPublishAsPin, style = LocalAppSkinTokens.current.footnote2, color = LocalAppSkinTokens.current.onSurfaceVariantSummary)
+                        Text(
+                            CommentsStrings.alsoPublishAsPin,
+                            modifier = Modifier.padding(horizontal = AppDimens.Space4),
+                            style = skin.footnote1,
+                            color = if (enabled) skin.onSurfaceVariantSummary else skin.disabledOnSurface,
+                        )
                     }
                     AppSelectionDropdownMenu(
                         expanded = showRange,
@@ -352,67 +361,44 @@ internal fun CommentScreenOptionsRow(
                     )
                 }
             }
-            Box(Modifier.padding(start = AppDimens.Space12)) { senderMenu() }
-            if (recentEmojis.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(start = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    items(recentEmojis.take(6), key = { it }) { placeholder ->
-                        Text(
-                            text = buildAnnotatedString {
-                                val key = commentEmojiInlineKey(placeholder)
-                                if (key != null) {
-                                    appendInlineContent(key, placeholder)
-                                } else {
-                                    append(placeholder)
-                                }
-                            },
-                            inlineContent = emojiInlineContent,
-                            fontSize = 22.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { onEmojiClick(placeholder) },
-                        )
-                    }
+            senderMenu()
+            recentEmojis.take(6).forEach { placeholder ->
+                CommentComposerAction(onClick = { onEmojiClick(placeholder) }) {
+                    Text(
+                        text = buildAnnotatedString {
+                            val key = commentEmojiInlineKey(placeholder)
+                            if (key != null) appendInlineContent(key, placeholder) else append(placeholder)
+                        },
+                        inlineContent = emojiInlineContent,
+                        fontSize = 22.sp,
+                    )
                 }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
             }
-            AppIconButton(
-                onClick = onToggleCommentTools,
-                enabled = !commentToolsRequired,
-                modifier = Modifier
-                    .size(AppDimens.TouchTarget)
-                    .testTag(COMMENT_TOOLS_BUTTON_TAG)
-                    .semantics {
-                        stateDescription = when {
-                            commentToolsRequired -> CommentsStrings.toolsRequired
-                            showCommentTools -> CommentsStrings.expanded
-                            else -> CommentsStrings.collapsed
-                        }
-                    },
-            ) {
-                AppIcon(
-                    imageVector = when {
-                        commentToolsRequired -> Icons.Filled.MoreVert
-                        showCommentTools -> Icons.Filled.Close
-                        else -> Icons.Filled.Add
-                    },
-                    contentDescription = when {
-                        commentToolsRequired -> CommentsStrings.toolsExpanded
-                        showCommentTools -> CommentsStrings.collapseTools
-                        else -> CommentsStrings.moreTools
-                    },
-                    tint = when {
-                        commentToolsRequired -> LocalAppSkinTokens.current.disabledOnSurface
-                        commentToolsVisible -> LocalAppSkinTokens.current.primary
-                        else -> LocalAppSkinTokens.current.onSurfaceVariantActions
-                    },
-                )
-            }
+        }
+        CommentComposerAction(
+            onClick = onToggleCommentTools,
+            enabled = !commentToolsRequired,
+            contentColor = if (commentToolsVisible) skin.onSurface else skin.onSurfaceVariantActions,
+            modifier = Modifier.testTag(COMMENT_TOOLS_BUTTON_TAG).semantics {
+                stateDescription = when {
+                    commentToolsRequired -> CommentsStrings.toolsRequired
+                    showCommentTools -> CommentsStrings.expanded
+                    else -> CommentsStrings.collapsed
+                }
+            },
+        ) {
+            AppIcon(
+                imageVector = when {
+                    commentToolsRequired -> Icons.Filled.MoreVert
+                    showCommentTools -> Icons.Filled.Close
+                    else -> Icons.Filled.Add
+                },
+                contentDescription = when {
+                    commentToolsRequired -> CommentsStrings.toolsExpanded
+                    showCommentTools -> CommentsStrings.collapseTools
+                    else -> CommentsStrings.moreTools
+                },
+            )
         }
     }
 }

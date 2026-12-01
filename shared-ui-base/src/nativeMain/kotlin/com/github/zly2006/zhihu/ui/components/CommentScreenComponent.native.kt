@@ -18,5 +18,8 @@
 package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.ui.window.DialogProperties
+import com.github.zly2006.zhihu.platform.nativeIsDesktop
 
 internal actual val commentDialogProperties = DialogProperties(usePlatformDefaultWidth = false)
+
+internal actual fun prefersCommentComposerSheet(): Boolean = !nativeIsDesktop

@@ -38,6 +38,7 @@
     };
     const labels = {
         coordination: ['标签页与后台任务', 'Tabs and background tasks'],
+        accounts: ['账号与登录凭据', 'Accounts and sign-in credentials'],
         settings: ['设置、草稿和通知偏好', 'Settings, drafts and notification preferences'],
         history: ['阅读历史和首页缓存', 'Reading history and home feed cache'],
         rules: ['过滤规则数据库', 'Content filter database'],
@@ -65,7 +66,7 @@
         let complete = false;
         try { complete = localStorage.getItem(marker) === completedMarker; } catch { /* Remain disabled. */ }
         add('h1', busy ? text('正在删除知乎++本地数据…', 'Deleting Zhihu++ local data…') : complete && !failed.length ? text('知乎++已删除', 'Zhihu++ deleted') : text('知乎++已停用，删除尚未完成', 'Zhihu++ disabled — deletion incomplete'));
-        add('p', text('设置、草稿、历史、过滤规则、模型和本地内容由同站点的知乎++共享。删除不能原子回滚；失败也不会重新启用或自动刷新。', 'Settings, drafts, history, filters, models and local content are shared by Zhihu++ installations on this origin. Deletion cannot be rolled back atomically; failure never re-enables or reloads the app.'));
+        add('p', text('账号、登录凭据、设置、草稿、历史、过滤规则、模型和本地内容由同站点的知乎++共享。删除不能原子回滚；失败也不会重新启用或自动刷新。', 'Accounts, sign-in credentials, settings, drafts, history, filters, models and local content are shared by Zhihu++ installations on this origin. Deletion cannot be rolled back atomically; failure never re-enables or reloads the app.'));
         add('p', complete && !failed.length
             ? text('已验证本应用业务存储及下载缓存已删除；仅保留不含用户数据的停用控制标记。刷新不会启动应用。', 'App business storage and downloaded caches have been removed and verified. Only disabled control markers without user data remain. Refreshing will not start the app.')
             : text('请先关闭同来源的其他知乎++旧版、冻结或休眠标签页，再重试删除本网站的数据。未收到已知应用标签的停止确认时不会继续删除；未注册的新旧部署无法全部自动识别。', 'Close other old, frozen or sleeping Zhihu++ tabs on this origin, then retry deleting this deployment. Known app tabs must confirm their stop; unregistered deployments cannot all be identified automatically.'));
@@ -212,6 +213,7 @@
     async function purge(reg) {
         const failed = [];
         const category = async (name, action) => { try { await action(); } catch { failed.push(name); } };
+        await category('accounts', () => eraseKeys(key => key === 'zhihu++:accounts:v1'));
         await category('settings', () => eraseKeys(key => key.startsWith('zhihu++:settings:') || key.startsWith('zhihu++:notifications:')));
         await category('history', () => eraseKeys(key => key === 'zhihu++:file:history.json' || /^zhihu\+\+:file:home_feed_startup_cache_(server|android|local|mixed)_(guest|[0-9a-f]{32})\.json$/.test(key)));
         await category('rules', () => eraseDatabase('zhihu-plus-content-filter'));

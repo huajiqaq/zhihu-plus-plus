@@ -20,10 +20,9 @@ package com.github.zly2006.zhihu.filter
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
 import com.github.zly2006.zhihu.navigation.CollectionContent
-import com.github.zly2006.zhihu.navigation.History
+import com.github.zly2006.zhihu.navigation.HistoryRoute
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.Notification
-import com.github.zly2006.zhihu.navigation.OnlineHistoryRoute
 import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.viewmodel.filter.ContentFilterDatabase
@@ -82,7 +81,7 @@ object ContentOpenEventSupport {
             target.type == ArticleType.Answer -> ContentOpenFrom.ANSWER_SWITCH
         source is Question -> ContentOpenFrom.QUESTION_FEED
         source is CollectionContent -> ContentOpenFrom.COLLECTION
-        source is History || source is OnlineHistoryRoute -> ContentOpenFrom.HISTORY
+        source is HistoryRoute -> ContentOpenFrom.HISTORY
         source is Notification -> ContentOpenFrom.NOTIFICATION
         else -> ContentOpenFrom.UNKNOWN
     }

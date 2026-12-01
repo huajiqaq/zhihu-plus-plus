@@ -33,10 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -61,12 +59,13 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +74,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.platform.SettingsStore
 import com.github.zly2006.zhihu.platform.isPageTurnSupported
+import com.github.zly2006.zhihu.platform.isSoftwareKeyboardVisible
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.subscreens.DEFAULT_FAB_OPACITY
@@ -96,24 +96,43 @@ enum class PageTurnCommand {
     JumpToBottom,
 }
 
-/** 每条翻页命令交给最近注册且有效的滚动区域。 */
+/** 浮钮和标题只控制同一访问条目的视口；硬件按键仍由窗口统一分发。 */
 class PageTurnDispatcher {
     private val targets = mutableStateListOf<PageTurnTargetRegistration>()
+    private val activeTarget: PageTurnTargetRegistration?
+        get() = targets.lastOrNull { it.isResumed() }
 
-    var hasActiveTarget by mutableStateOf(false)
-        private set
+    val hasActiveTarget: Boolean
+        get() = activeTarget != null
 
-    internal fun registerTarget(isResumed: () -> Boolean, keyboardEnabled: () -> Boolean): PageTurnTargetRegistration {
-        val registration = PageTurnTargetRegistration(this, isResumed, keyboardEnabled)
+    internal fun registerTarget(
+        target: PageTurnTarget,
+        pane: PageTurnPane?,
+        showFabInViewport: Boolean,
+        isResumed: () -> Boolean,
+        keyboardEnabled: () -> Boolean,
+    ): PageTurnTargetRegistration {
+        val registration = PageTurnTargetRegistration(this, target, pane, showFabInViewport, isResumed, keyboardEnabled)
         targets += registration
-        hasActiveTarget = true
         return registration
+    }
+
+    internal fun targetInPane(pane: PageTurnPane?): PageTurnTargetRegistration? = if (pane == null) {
+        activeTarget?.takeIf { it.pane == null }
+    } else {
+        targets.lastOrNull { it.pane === pane && it.isResumed() }
+    }
+
+    /** 正文可在自己的视口内绘制按钮；栏和根窗口不重复绘制同一个目标。 */
+    internal fun floatingTarget(pane: PageTurnPane?, viewportTarget: PageTurnTarget?): PageTurnTargetRegistration? = if (viewportTarget == null) {
+        targetInPane(pane)?.takeUnless { it.showFabInViewport }
+    } else {
+        targets.lastOrNull { it.pane === pane && it.target === viewportTarget && it.showFabInViewport && it.isResumed() }
     }
 
     /** 键盘只交给最上层 RESUMED 目标；目标不接受键盘时不穿透到背景正文。 */
     private val keyboardTarget: PageTurnTargetRegistration?
-        get() = targets.lastOrNull { it.isResumed() }
-            ?.takeIf { it.keyboardEnabled() }
+        get() = activeTarget?.takeIf { it.keyboardEnabled() }
 
     internal val hasKeyboardTarget: Boolean
         get() = keyboardTarget != null
@@ -124,16 +143,11 @@ class PageTurnDispatcher {
     internal fun ownsKeyboard(registration: PageTurnTargetRegistration): Boolean = keyboardTarget === registration
 
     fun dispatch(command: PageTurnCommand): Boolean =
-        targets
-            .lastOrNull()
-            ?.commands
-            ?.trySend(PageTurnRequest(command))
-            ?.isSuccess == true
+        activeTarget?.commands?.trySend(PageTurnRequest(command))?.isSuccess == true
 
     internal fun unregisterTarget(registration: PageTurnTargetRegistration) {
         targets.remove(registration)
         registration.commands.close()
-        hasActiveTarget = targets.isNotEmpty()
     }
 }
 
@@ -141,6 +155,9 @@ internal data class PageTurnRequest(val command: PageTurnCommand, val fromKeyboa
 
 internal class PageTurnTargetRegistration(
     private val dispatcher: PageTurnDispatcher,
+    val target: PageTurnTarget,
+    val pane: PageTurnPane?,
+    val showFabInViewport: Boolean,
     val isResumed: () -> Boolean,
     val keyboardEnabled: () -> Boolean,
 ) {
@@ -156,6 +173,25 @@ internal class PageTurnTargetRegistration(
 
 val LocalPageTurnDispatcher = staticCompositionLocalOf(::PageTurnDispatcher)
 
+/** 每个可摆放的导航条目持有独立作用域，包括同一个窗口中并列的条目。 */
+class PageTurnPane
+
+val LocalPageTurnPane = staticCompositionLocalOf<PageTurnPane?> { null }
+
+/** 标题不依赖浮钮偏好，双击只回到所属页面的起点。 */
+@Composable
+fun rememberPageTurnToStart(): (() -> Unit)? {
+    val dispatcher = LocalPageTurnDispatcher.current
+    val pane = LocalPageTurnPane.current
+    if (dispatcher.targetInPane(pane) == null) return null
+    return remember(dispatcher, pane) {
+        {
+            dispatcher.targetInPane(pane)?.commands?.trySend(PageTurnRequest(PageTurnCommand.JumpToTop))
+            Unit
+        }
+    }
+}
+
 /** 由支持硬件键盘的宿主在正文路由内启用，列表、设置和编辑页面默认不接收。 */
 internal val LocalPageTurnKeyboardEnabled = staticCompositionLocalOf<() -> Boolean> { { false } }
 
@@ -164,9 +200,11 @@ internal val LocalPageTurnKeyboardEnabled = staticCompositionLocalOf<() -> Boole
 private fun PageTurnTargetRegistrationEffect(
     scrollState: ScrollableState,
     active: Boolean,
+    showFabInViewport: Boolean = false,
     onCommand: suspend (PageTurnTarget, PageTurnCommand) -> Unit,
 ): PageTurnTarget {
     val dispatcher = LocalPageTurnDispatcher.current
+    val pane = LocalPageTurnPane.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val keyboardEnabled by rememberUpdatedState(LocalPageTurnKeyboardEnabled.current)
@@ -197,24 +235,30 @@ private fun PageTurnTargetRegistrationEffect(
             if (scrolling && !target.pageTurnScrollInProgress) target.lastPageTurnDirection = 0
         }
     }
-    DisposableEffect(dispatcher, active, lifecycle) {
-        if (active) {
-            registration = dispatcher.registerTarget(
+    DisposableEffect(dispatcher, target, pane, showFabInViewport, active, lifecycle) {
+        val registeredTarget = if (active) {
+            dispatcher.registerTarget(
+                target = target,
+                pane = pane,
+                showFabInViewport = showFabInViewport,
                 isResumed = {
                     lifecycleState == Lifecycle.State.RESUMED && lifecycle.currentState == Lifecycle.State.RESUMED
                 },
                 keyboardEnabled = { keyboardEnabled() },
             )
+        } else {
+            null
         }
+        registration = registeredTarget
         onDispose {
-            registration?.close()
+            registeredTarget?.close()
             registration = null
         }
     }
     registration?.let { registeredTarget ->
         LaunchedEffect(registeredTarget) {
             for (request in registeredTarget.commands) {
-                if (!request.fromKeyboard || dispatcher.ownsKeyboard(registeredTarget)) {
+                if (registeredTarget.isResumed() && (!request.fromKeyboard || dispatcher.ownsKeyboard(registeredTarget))) {
                     currentHandler(request.command)
                 }
             }
@@ -232,35 +276,25 @@ fun DraggablePageTurnButtons(
     onLongPressDown: () -> Unit,
     modifier: Modifier = Modifier,
     preferenceName: String = "fabPageTurn",
+    defaultBottomGap: Dp = 0.dp,
 ) {
     val settings = rememberSettingsStore()
-    val buttonSize = 48.dp
-    val gap = 8.dp
     val fabOpacityValue by rememberObservedSetting(settings, PREF_FAB_OPACITY) {
         getInt(PREF_FAB_OPACITY, DEFAULT_FAB_OPACITY)
     }
     val opacityFraction = fabOpacityValue.coerceIn(10, 100) / 100f
-    val fabColor = FloatingActionButtonDefaults.containerColor.copy(alpha = opacityFraction)
-    val iconTint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = opacityFraction)
     DraggableFloatingPlacement(
         modifier = modifier,
         preferenceName = preferenceName,
-        initiallyOnLeft = true,
+        initiallyOnLeft = LocalLayoutDirection.current == LayoutDirection.Ltr,
         animateSnap = false,
-        defaultBottomGap = 80.dp,
+        defaultBottomGap = defaultBottomGap,
+        edgeMargin = AppDimens.Space16,
     ) { draggableModifier ->
         Column(modifier = draggableModifier) {
-            PageTurnButton(Icons.Default.KeyboardArrowUp, WidgetsStrings.pageUp, onPageUp, onLongPressUp, buttonSize, fabColor, iconTint)
-            Spacer(modifier = Modifier.height(gap))
-            PageTurnButton(
-                Icons.Default.KeyboardArrowDown,
-                WidgetsStrings.pageDown,
-                onPageDown,
-                onLongPressDown,
-                buttonSize,
-                fabColor,
-                iconTint,
-            )
+            PageTurnButton(true, WidgetsStrings.pageUp, onPageUp, onLongPressUp, opacityFraction)
+            Spacer(modifier = Modifier.height(AppDimens.Space8))
+            PageTurnButton(false, WidgetsStrings.pageDown, onPageDown, onLongPressDown, opacityFraction)
         }
     }
 }
@@ -268,30 +302,41 @@ fun DraggablePageTurnButtons(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PageTurnButton(
-    icon: ImageVector,
+    up: Boolean,
     description: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    size: Dp,
-    color: Color,
-    iconTint: Color,
+    opacityFraction: Float,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = appGlassContainerColor(color),
-        shadowElevation = 4.dp,
-        modifier = Modifier
-            .appGlassBlur(shape = RoundedCornerShape(16.dp), tint = color)
-            .size(size)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-            ),
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            AppIcon(icon, contentDescription = description, tint = iconTint)
+    val miuix = settingSkinIsMiuix()
+    val touchTarget = Modifier.size(AppDimens.TouchTarget).combinedClickable(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        indication = if (miuix) contentClickFeedback(CircleShape) else null,
+        interactionSource = if (miuix) null else remember { MutableInteractionSource() },
+    )
+    if (miuix) {
+        MiuixPageTurnSurface(touchTarget, opacityFraction) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                AppVerticalChevron(up, contentDescription = description)
+            }
+        }
+    } else {
+        val color = FloatingActionButtonDefaults.containerColor.copy(alpha = opacityFraction)
+        val shape = RoundedCornerShape(AppDimens.Space16)
+        Surface(
+            shape = shape,
+            color = appGlassContainerColor(color),
+            shadowElevation = 4.dp,
+            modifier = Modifier.appGlassBlur(shape = shape, tint = color).then(touchTarget),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                AppVerticalChevron(
+                    up,
+                    contentDescription = description,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = opacityFraction),
+                )
+            }
         }
     }
 }
@@ -301,19 +346,25 @@ fun PageTurnFab(
     dispatcher: PageTurnDispatcher = LocalPageTurnDispatcher.current,
     modifier: Modifier = Modifier,
     preferenceName: String = "fabPageTurn",
+    viewportTarget: PageTurnTarget? = null,
 ) {
+    val pane = LocalPageTurnPane.current
     val settings = rememberSettingsStore()
     val showFab by rememberObservedSetting(settings, PREF_SHOW_PAGE_TURN_FAB) {
         getBoolean(PREF_SHOW_PAGE_TURN_FAB, false)
     }
-    if (!isPageTurnSupported || !showFab || !dispatcher.hasActiveTarget) return
+    if (!isPageTurnSupported || !showFab || dispatcher.floatingTarget(pane, viewportTarget) == null || isSoftwareKeyboardVisible()) return
+    fun dispatch(command: PageTurnCommand) {
+        dispatcher.floatingTarget(pane, viewportTarget)?.commands?.trySend(PageTurnRequest(command))
+    }
     DraggablePageTurnButtons(
-        onPageUp = { dispatcher.dispatch(PageTurnCommand.PageUp) },
-        onPageDown = { dispatcher.dispatch(PageTurnCommand.PageDown) },
-        onLongPressUp = { dispatcher.dispatch(PageTurnCommand.JumpToTop) },
-        onLongPressDown = { dispatcher.dispatch(PageTurnCommand.JumpToBottom) },
+        onPageUp = { dispatch(PageTurnCommand.PageUp) },
+        onPageDown = { dispatch(PageTurnCommand.PageDown) },
+        onLongPressUp = { dispatch(PageTurnCommand.JumpToTop) },
+        onLongPressDown = { dispatch(PageTurnCommand.JumpToBottom) },
         modifier = modifier,
         preferenceName = preferenceName,
+        defaultBottomGap = if (pane == null && viewportTarget == null) AppDimens.Space64 else 0.dp,
     )
 }
 
@@ -425,11 +476,12 @@ fun rememberPageTurnTarget(
     onPageUpAtStart: (() -> Unit)? = null,
     onPageDownAtEnd: (() -> Unit)? = null,
     titleBarScrollState: AppPageTitleBarScrollState? = null,
+    showFabInViewport: Boolean = false,
 ): PageTurnTarget {
     val currentOnPageUpAtStart by rememberUpdatedState(onPageUpAtStart)
     val currentOnPageDownAtEnd by rememberUpdatedState(onPageDownAtEnd)
     val currentMaxScrollValue by rememberUpdatedState(maxScrollValue)
-    return PageTurnTargetRegistrationEffect(scrollState, enabled && isPageTurnSupported) { target, command ->
+    return PageTurnTargetRegistrationEffect(scrollState, enabled && isPageTurnSupported, showFabInViewport) { target, command ->
         target.lastPageTurnDirection = command.scrollDirection.takeIf { target.showGuide } ?: 0
         target.pageTurnScrollInProgress = true
         try {
@@ -468,8 +520,9 @@ fun rememberPageTurnTarget(
 fun rememberPageTurnTarget(
     listState: LazyListState,
     enabled: Boolean,
+    showFabInViewport: Boolean = false,
 ): PageTurnTarget =
-    PageTurnTargetRegistrationEffect(listState, enabled && isPageTurnSupported) { target, command ->
+    PageTurnTargetRegistrationEffect(listState, enabled && isPageTurnSupported, showFabInViewport) { target, command ->
         target.lastPageTurnDirection = command.scrollDirection.takeIf { target.showGuide } ?: 0
         target.pageTurnScrollInProgress = true
         try {

@@ -26,11 +26,15 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,9 +62,14 @@ import com.github.zly2006.zhihu.navigation.isDetailPaneDestination
 import com.github.zly2006.zhihu.reading.ReadingPlayerState
 import com.github.zly2006.zhihu.reading.ReadingQueueItem
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.components.AppTextContextMenuSkin
 import com.github.zly2006.zhihu.ui.components.CompactReadingPlayerButton
+import com.github.zly2006.zhihu.ui.components.LocalPageTurnPane
+import com.github.zly2006.zhihu.ui.components.PageTurnFab
+import com.github.zly2006.zhihu.ui.components.PageTurnPane
 import com.github.zly2006.zhihu.ui.components.ReadingPlayerBar
 import com.github.zly2006.zhihu.ui.components.ReadingQueueSheet
+import com.github.zly2006.zhihu.ui.components.refreshShortcutPane
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
@@ -77,8 +86,6 @@ internal fun ZhihuMainDetailPane(
     detailHost: AppNavHost,
     navigator: Navigator,
     selectedContentDestination: NavDestination?,
-    readingPlayerOverlayPadding: Dp,
-    readingPlayerOverlayOffsetState: ReadingPlayerOverlayOffsetState,
     navTransition: NavTransition,
     navEffects: NavDisplayEffects,
     swipeBack: NavSwipeDirection,
@@ -100,8 +107,6 @@ internal fun ZhihuMainDetailPane(
         LocalArticleNavHost provides detailHost,
         LocalNavigator provides navigator,
         LocalSelectedContentDestination provides selectedContentDestination,
-        LocalReadingPlayerOverlayPadding provides readingPlayerOverlayPadding,
-        LocalReadingPlayerOverlayOffsetState provides readingPlayerOverlayOffsetState,
     ) {
         AppNavDisplay(
             navHost = detailHost,
@@ -110,10 +115,16 @@ internal fun ZhihuMainDetailPane(
             transition = navTransition,
             effects = navEffects,
             entryWrapper = { entry, content ->
-                CompositionLocalProvider(
-                    LocalIsDualPaneReading provides (isDualPaneReading && entry.destination.isDetailPaneDestination()),
-                    content = content,
-                )
+                val pane = if (entry.destination == EmptyDetail) Modifier else Modifier.refreshShortcutPane(entry.id)
+                Box(pane.fillMaxSize()) {
+                    CompositionLocalProvider(
+                        LocalPageTurnPane provides remember(detailHost, entry.id) { PageTurnPane() },
+                        LocalIsDualPaneReading provides (isDualPaneReading && entry.destination.isDetailPaneDestination()),
+                    ) {
+                        AppTextContextMenuSkin(content)
+                        if (visible && entry.destination != EmptyDetail) PanePageTurnFab()
+                    }
+                }
             },
         ) {
             entry<EmptyDetail>(swipeDismiss = NavSwipeDirection.None) { EmptyDetailPane() }
@@ -124,9 +135,18 @@ internal fun ZhihuMainDetailPane(
     }
 }
 
+/** 滚动按钮按实际栏位摆放，只避让所属栏的朗读面板。 */
+@Composable
+internal fun BoxScope.PanePageTurnFab() {
+    Box(Modifier.matchParentSize().safeDrawingPadding().padding(bottom = LocalReadingPlayerOverlayPadding.current)) {
+        PageTurnFab()
+    }
+}
+
 @Composable
 internal fun ZhihuMainReadingPlayerOverlay(
     modifier: Modifier,
+    compactBottomBarHeight: Dp,
     isReadingPlayerExpanded: Boolean,
     readingPlayerState: ReadingPlayerState,
     onPrevious: () -> Unit,
@@ -172,6 +192,8 @@ internal fun ZhihuMainReadingPlayerOverlay(
             CompactReadingPlayerButton(
                 state = readingPlayerState,
                 onExpand = onExpand,
+                onStop = onStop,
+                bottomBarHeight = compactBottomBarHeight,
             )
         }
     }

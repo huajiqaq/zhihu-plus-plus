@@ -26,9 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +65,7 @@ import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.RichEditorState
 import com.github.zly2006.zhihu.ui.components.WriteContentPreviewSheet
 import com.github.zly2006.zhihu.ui.components.isRichEditorSupported
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.ui.components.replaceSelection
 import com.github.zly2006.zhihu.util.HttpStatusException
 import com.github.zly2006.zhihu.util.json
@@ -116,7 +114,7 @@ private data class ArticleEditorDraft(
     val content: String = "",
 )
 
-@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
+@OptIn(FlowPreview::class)
 @Composable
 fun WriteArticleScreen(destination: WriteArticle) {
     val navigator = LocalNavigator.current
@@ -163,10 +161,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
     var showPreview by remember(accountClient) { mutableStateOf(false) }
     var previewMarkdown by remember(accountClient) { mutableStateOf("") }
     var previewHtml by remember(accountClient) { mutableStateOf<String?>(null) }
-    val previewSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
+    val previewSheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true)
     val saveMutex = remember(accountClient) { Mutex() }
     var draftPublished by remember(draftKey) { mutableStateOf(false) }
 
@@ -185,7 +180,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
     suspend fun submit(publish: Boolean, silent: Boolean = false) {
         saveMutex.withLock {
             if (isSubmitting || isUploadingImage || !editorAvailable) return@withLock
-            if (account.usesBrowserSession && browserCreateUncertain && articleId == null) {
+            if (account.isBrowserPlatform && browserCreateUncertain && articleId == null) {
                 persistDraft()
                 saveStatus = { ContentStrings.articleCreateUncertain }
                 if (!silent) errorMessage = { ContentStrings.articleCreateUncertain }
@@ -200,7 +195,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
             if (silent && snapshot == lastSaved) return@withLock
             if (account.client !== accountClient) return@withLock
             persistDraft()
-            if (if (account.usesBrowserSession) !accountClient.load().login else accountClient.load().cookies["z_c0"].isNullOrBlank()) {
+            if (accountClient.load().cookies["z_c0"].isNullOrBlank()) {
                 if (!silent) errorMessage = { ContentStrings.articleSaveLoginRequired }
                 return@withLock
             }
@@ -227,7 +222,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
                     val body = writeArticleScreenDraftRequestBody(snapshot.first, html, currentId)
 
                     /** /articles/write 对 Web UA 返回 403，草稿请求需保留已验证的 Android 编辑器环境。 */
-                    if (account.usesBrowserSession && currentId == null) {
+                    if (account.isBrowserPlatform && currentId == null) {
                         // 请求发出前持久化，关闭页面、取消和断网都不会让下一次自动保存重复新建。
                         browserCreateUncertain = true
                         persistDraft()
@@ -242,7 +237,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
                                 cookies["_xsrf"]?.let { header("x-xsrftoken", it) }
                                 contentType(ContentType.Application.FormUrlEncoded)
                                 setBody(body)
-                                if (!account.usesBrowserSession) signZhihuFetchRequest(cookies)
+                                signZhihuFetchRequest(cookies)
                             }.raiseForStatus()
                             .json<ArticleEditorDraft>()
                     }
@@ -265,7 +260,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
                                 setBody(
                                     writeArticleScreenPublishRequestBody(snapshot.first, html),
                                 )
-                                if (!account.usesBrowserSession) signZhihuFetchRequest(cookies)
+                                signZhihuFetchRequest(cookies)
                             }.raiseForStatus()
                             .json<ArticleEditorDraft>()
                         currentCoroutineContext().ensureActive()
@@ -281,7 +276,7 @@ fun WriteArticleScreen(destination: WriteArticle) {
                 throw error
             } catch (error: Exception) {
                 if (account.client !== accountClient) return@withLock
-                if (account.usesBrowserSession && articleId == null) {
+                if (account.isBrowserPlatform && articleId == null) {
                     if (error is BrowserBusinessRequestRejected || error is HttpStatusException && error.status.value in 400..499) {
                         browserCreateUncertain = false
                     }

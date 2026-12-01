@@ -17,30 +17,30 @@
 
 package com.github.zly2006.zhihu.ui
 
-import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
@@ -48,8 +48,8 @@ import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.platform.UserMessageSink
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.ui.components.AppDialog
-import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppScaffold
+import com.github.zly2006.zhihu.ui.components.RefreshShortcutScope
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 import com.github.zly2006.zhihu.viewmodel.rememberPaginationEnvironment
 import kotlinx.coroutines.CancellationException
@@ -89,7 +89,7 @@ internal val PEOPLE_SCREEN_TITLES: List<String>
 internal fun peopleScreenInitialPage(person: Person): Int =
     PEOPLE_SCREEN_NAVIGATION_TOKENS.indexOf(person.jumpTo).takeIf { it >= 0 } ?: 2
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalAnimationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PeopleScreen(
     person: Person,
@@ -133,17 +133,10 @@ fun PeopleScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var expandedHeaderHeightPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(expandedHeaderHeightPx) {
-        if (expandedHeaderHeightPx > 0) {
-            val fraction = scrollBehavior.state.collapsedFraction.coerceIn(0f, 1f)
-            scrollBehavior.state.heightOffsetLimit = -expandedHeaderHeightPx.toFloat()
-            scrollBehavior.state.heightOffset = scrollBehavior.state.heightOffsetLimit * fraction
-        }
-    }
-    val collapsedFraction = scrollBehavior.state.collapsedFraction
-    val searchInTopBar = scrollBehavior.state.heightOffset < -with(LocalDensity.current) { AppDimens.Space8.toPx() }
+    val listStates = remember { mutableMapOf<Int, LazyListState>() }
+    val profileScrollState = rememberScrollState()
+    val headerState = rememberTopAppBarState(initialHeightOffsetLimit = 0f)
+    val headerScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = headerState)
     var showActionsMenu by rememberSaveable(person.userTokenOrId) { mutableStateOf(false) }
     var showBlockConfirm by rememberSaveable(person.userTokenOrId) { mutableStateOf(false) }
     val onSearch: (() -> Unit)? = if (
@@ -164,20 +157,25 @@ fun PeopleScreen(
     AppScaffold(
         modifier = Modifier
             .testTag(PEOPLE_SCREEN_ROOT_TAG)
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             PeopleScreenTopBar(
-                person = person,
                 viewModel = viewModel,
                 pagerState = pagerState,
-                scrollBehavior = scrollBehavior,
-                collapsedFraction = collapsedFraction,
-                searchInTopBar = searchInTopBar,
+                headerState = headerState,
+                profileScrollState = profileScrollState,
+                onTitleDoubleClick = {
+                    coroutineScope.launch {
+                        listStates[pagerState.currentPage]?.scrollToItem(0)
+                        profileScrollState.scrollTo(0)
+                        headerState.heightOffset = 0f
+                        headerState.contentOffset = 0f
+                    }
+                },
                 onSearch = onSearch,
                 showActionsMenu = showActionsMenu,
                 onShowActionsMenuChange = { showActionsMenu = it },
-                onExpandedHeaderHeightChange = { expandedHeaderHeightPx = it },
                 onRequestBlockConfirm = { showBlockConfirm = true },
                 navigator = navigator,
                 paginationEnvironment = paginationEnvironment,
@@ -186,26 +184,31 @@ fun PeopleScreen(
             )
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Column(Modifier.widthIn(max = AppDimens.ArticleReadingMaxWidth).fillMaxSize()) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(PEOPLE_SCREEN_PAGER_TAG),
-                ) { page ->
-                    PeopleScreenPage(
-                        page = page,
-                        pagerState = pagerState,
-                        viewModel = viewModel,
-                        paginationEnvironment = paginationEnvironment,
-                        readingQueueSourceId = readingQueueSourceId,
-                        navigator = navigator,
-                    )
-                }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .testTag(PEOPLE_SCREEN_PAGER_TAG),
+        ) { page ->
+            val listState = rememberLazyListState()
+            DisposableEffect(page, listState) {
+                listStates[page] = listState
+                onDispose { if (listStates[page] === listState) listStates.remove(page) }
+            }
+            RefreshShortcutScope(active = { !pagerState.isScrollInProgress && pagerState.currentPage == page }) {
+                PeopleScreenPage(
+                    page = page,
+                    pagerState = pagerState,
+                    listState = listState,
+                    viewModel = viewModel,
+                    paginationEnvironment = paginationEnvironment,
+                    readingQueueSourceId = readingQueueSourceId,
+                    headerState = headerState,
+                    headerScrollConnection = headerScroll.nestedScrollConnection,
+                    navigator = navigator,
+                )
             }
         }
     }

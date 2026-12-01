@@ -97,9 +97,7 @@ fun PhoneLoginPane(
     val uriHandler = LocalUriHandler.current
 
     /** 地区接口用独立访客 Cookie，避免网页 Cookie 混入移动端初始化。 */
-    val countryHttpClient = if (accountStore.usesBrowserSession) null else {
-        rememberLoginHttpClient(accountStore, accountClient, remember(accountClient) { mutableMapOf<String, String>() })
-    }
+    val countryHttpClient = rememberLoginHttpClient(accountStore, accountClient, remember(accountClient) { mutableMapOf<String, String>() })
     val scope = rememberCoroutineScope()
     val fieldShape = RoundedCornerShape(AppDimens.LoginFieldCornerRadius)
     var countryPickerOpen by remember(state) { mutableStateOf(false) }
@@ -240,7 +238,7 @@ fun PhoneLoginPane(
         }
 
         Text(
-            text = if (accountStore.usesBrowserSession) AccountStrings.webPhoneSessionNote else AccountStrings.phoneProtocolNote,
+            text = AccountStrings.phoneProtocolNote,
             style = if (settingSkinIsMiuix()) {
                 LocalAppSkinTokens.current.footnote2
             } else {

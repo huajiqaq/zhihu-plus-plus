@@ -48,7 +48,8 @@ suspend fun ZhihuApiEnvironment.fetchCollection(collectionId: String): ZhihuColl
 
 class CollectionContentViewModel(
     val collectionId: String,
-) : PaginationViewModel<CollectionItem>(typeOf<CollectionItem>()) {
+    retainPagingOnRefreshFailure: Boolean = false,
+) : PaginationViewModel<CollectionItem>(typeOf<CollectionItem>(), retainPagingOnRefreshFailure) {
     private var randomPageOffsets: List<Int>? = null
     private var randomPageCursor = 0
     private var lastRandomFirstOffset: Int? = null

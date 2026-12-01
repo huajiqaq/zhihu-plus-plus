@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,8 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.data.HistoryType
 import com.github.zly2006.zhihu.i18n.AccountStrings
@@ -44,6 +50,35 @@ const val HISTORY_SELECT_TOGGLE_TAG = "history_select_toggle"
 const val HISTORY_SELECT_ALL_TAG = "history_select_all"
 const val HISTORY_DELETE_SELECTED_TAG = "history_delete_selected"
 const val HISTORY_BADGE_TAG_PREFIX = "history_badge_"
+
+@Composable
+internal fun HistoryScaffold(
+    title: String,
+    selectedCount: Int?,
+    onBack: (() -> Unit)?,
+    backTag: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit,
+    bottomBar: @Composable () -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val titleBarState = rememberAppPageTitleBarScrollState()
+    AppScaffold(
+        modifier = Modifier.fillMaxSize().appPageTitleBarScroll(titleBarState).then(modifier),
+        topBar = {
+            AppPageTitleBar(
+                title = selectedCount?.let { AccountStrings.historySelected(it) } ?: title,
+                multilineTitle = selectedCount != null,
+                scrollState = titleBarState,
+                onBack = onBack,
+                backTag = backTag,
+                actions = actions,
+            )
+        },
+        bottomBar = bottomBar,
+        content = content,
+    )
+}
 
 @Composable
 fun HistoryTypeFilterRow(
@@ -117,10 +152,14 @@ fun HistorySelectableRow(
     selected: Boolean,
     onToggle: () -> Unit,
     card: @Composable () -> Unit,
+    itemTitle: String,
+    itemSummary: String? = null,
     enabled: Boolean = true,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().toggleable(
+        modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = listOfNotNull(itemTitle, itemSummary?.takeIf(String::isNotBlank)).distinct().joinToString("\n")
+        }.toggleable(
             value = selected,
             role = Role.Checkbox,
             enabled = enabled,
@@ -128,7 +167,7 @@ fun HistorySelectableRow(
         ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppCheckbox(checked = selected, onCheckedChange = null, enabled = enabled)
+        AppCheckbox(checked = selected, onCheckedChange = null, enabled = enabled, modifier = Modifier.clearAndSetSemantics {})
         Box(Modifier.weight(1f)) { card() }
     }
 }
@@ -153,9 +192,7 @@ fun HistorySelectionBar(
             text = AccountStrings.historySelectionCount(selectedCount),
             style = skin.body2,
             color = skin.onSurface,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
         )
         AppTextButton(
             text = if (allSelected) AccountStrings.selectNone else AccountStrings.selectAll,

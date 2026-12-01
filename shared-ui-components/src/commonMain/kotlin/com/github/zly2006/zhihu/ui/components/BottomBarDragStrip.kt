@@ -34,10 +34,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +66,7 @@ internal fun BottomBarDragStrip(
     val selected = items.indexOfFirst { it.selected }
     val currentItems by rememberUpdatedState(items)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val window = LocalWindowInfo.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val width = maxOf(maxWidth, AppDimens.TouchTarget * items.size)
         val itemWidth = width / items.size
@@ -70,8 +75,15 @@ internal fun BottomBarDragStrip(
         val overflow = width > maxWidth
         val scroll = rememberScrollState()
         var finger by remember(order, selected, rtl, viewportPx) { mutableStateOf<Float?>(null) }
+        var mousePressActive by remember { mutableStateOf(false) }
         fun position(x: Float) = ((x + scroll.value) / itemPx - 0.5f).coerceIn(0f, items.lastIndex.toFloat())
 
+        LaunchedEffect(window.isWindowFocused) {
+            if (!window.isWindowFocused && mousePressActive) {
+                mousePressActive = false
+                finger = null
+            }
+        }
         LaunchedEffect(selected, order, viewportPx, scroll.maxValue) {
             if (overflow && selected >= 0) {
                 scroll.animateScrollTo(((selected + 0.5f) * itemPx - viewportPx / 2f).roundToInt().coerceIn(0, scroll.maxValue))
@@ -93,12 +105,29 @@ internal fun BottomBarDragStrip(
                     fun logicalX(x: Float) = if (rtl) size.width - x else x
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        val mouse = down.type == PointerType.Mouse
+                        if (mouse && (currentEvent.type != PointerEventType.Press || !currentEvent.buttons.isPrimaryPressed || !window.isWindowFocused)) {
+                            down.consume()
+                            return@awaitEachGesture
+                        }
+                        mousePressActive = mouse
                         // 窄窗从当前项拖选，从其他项滑动则交给原生滚动；无选中项时也可长按起拖。
                         val scrollFromHere = overflow && position(logicalX(down.position.x)).roundToInt() != selected
                         try {
                             while (true) {
-                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.singleOrNull() ?: break
                                 if (change.id != down.id || change.isConsumed) break
+                                if (mouse) {
+                                    // Skiko 补发的 Release 保留上一帧的按键，不能交给拖选或子项点击。
+                                    val primary = event.buttons.isPrimaryPressed
+                                    val valid = if (change.pressed) primary else !primary && event.type == PointerEventType.Release
+                                    if (!mousePressActive || !window.isWindowFocused || !valid) {
+                                        change.consume()
+                                        break
+                                    }
+                                    if (change.pressed && event.type != PointerEventType.Move) continue
+                                }
                                 if (change.position.y !in 0f..size.height.toFloat()) {
                                     change.consume()
                                     break
@@ -127,6 +156,7 @@ internal fun BottomBarDragStrip(
                                 finger = x
                             }
                         } finally {
+                            mousePressActive = false
                             finger = null
                         }
                     }

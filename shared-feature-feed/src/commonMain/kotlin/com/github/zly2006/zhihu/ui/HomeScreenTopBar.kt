@@ -18,21 +18,17 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,14 +38,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import coil3.compose.SubcomposeAsyncImage
 import com.github.zly2006.zhihu.i18n.FeedStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
-import com.github.zly2006.zhihu.ui.components.AppBottomSheet
+import com.github.zly2006.zhihu.ui.components.AppBadge
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppSearchBar
 import com.github.zly2006.zhihu.ui.components.appGlassBlur
 import com.github.zly2006.zhihu.ui.components.appGlassContainerColor
@@ -62,42 +59,39 @@ private fun HomeAccountAvatarAction(
     showUnreadBadge: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
+    val accountLabel = FeedStrings.account
+    AppIconButton(
+        onClick = onClick,
         modifier = Modifier
-            .size(AppDimens.AccountEntrySize)
+            .size(AppDimens.TouchTarget)
             .testTag(HOME_ACCOUNT_BUTTON_TAG)
-            /** clip 在 clickable 前，避免方形水波纹。 */
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .semantics { contentDescription = accountLabel },
     ) {
-        BadgedBox(
-            badge = {
-                if (showUnreadBadge && unreadCount > 0) {
-                    Badge(modifier = Modifier.testTag(HOME_ACCOUNT_BADGE_TAG))
-                }
-            },
+        Box(
+            modifier = Modifier.size(AppDimens.AvatarSizeCompact),
+            contentAlignment = Alignment.Center,
         ) {
-            if (!avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = FeedStrings.account,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(AppDimens.AvatarSizeMedium)
-                        .border(
-                            AppDimens.Hairline,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.1f),
-                            CircleShape,
-                        ).clip(CircleShape),
-                )
-            } else {
+            /** Coil 错误槽会传递头像的最小尺寸，回退图标仍保持标准尺寸。 */
+            val fallbackIcon: @Composable () -> Unit = {
                 AppIcon(
-                    Icons.Default.AccountCircle,
-                    contentDescription = FeedStrings.account,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(AppDimens.AvatarSizeMedium),
+                    Icons.Outlined.Person,
+                    contentDescription = null,
+                    modifier = Modifier.wrapContentSize().size(AppDimens.IconSizeMedium),
                 )
+            }
+            if (avatarUrl.isNullOrBlank()) {
+                fallbackIcon()
+            } else {
+                SubcomposeAsyncImage(
+                    model = avatarUrl,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize().clip(CircleShape),
+                    error = { fallbackIcon() },
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            if (showUnreadBadge && unreadCount > 0) {
+                AppBadge(modifier = Modifier.align(Alignment.TopEnd).testTag(HOME_ACCOUNT_BADGE_TAG))
             }
         }
     }
@@ -112,7 +106,7 @@ internal fun HomeScreenTopBar(
     onAccountClick: () -> Unit,
     pageBackground: Color,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             /** 固定顶栏采样下方滚动内容以呈现磨砂效果。 */
@@ -130,45 +124,21 @@ internal fun HomeScreenTopBar(
             ).background(appGlassContainerColor(pageBackground))
             .statusBarsPadding()
             .testTag(HOME_TOP_ACTIONS_TAG)
-            .padding(top = AppDimens.Space8, bottom = AppDimens.Space4),
+            .padding(top = AppDimens.Space8, bottom = AppDimens.Space4)
+            .padding(horizontal = AppDimens.PageHorizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         AppSearchBar(
             hint = FeedStrings.search,
             onClick = onSearchClick,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .testTag(HOME_SEARCH_BUTTON_TAG),
-            trailing = {
-                HomeAccountAvatarAction(
-                    avatarUrl = avatarUrl,
-                    unreadCount = unreadCount,
-                    showUnreadBadge = showUnreadBadge,
-                    onClick = onAccountClick,
-                )
-            },
+            modifier = Modifier.weight(1f).testTag(HOME_SEARCH_BUTTON_TAG),
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun HomeScreenAccountSheet(
-    visible: Boolean,
-    unreadCount: Int,
-    showUnreadBadge: Boolean,
-    onDismiss: () -> Unit,
-) {
-    if (visible) {
-        AppBottomSheet(
-            onDismissRequest = onDismiss,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            AccountSettingScreen(
-                innerPadding = PaddingValues(AppDimens.ElevationNone),
-                unreadCount = unreadCount,
-                showUnreadBadge = showUnreadBadge,
-                onDismissRequest = onDismiss,
-            )
-        }
+        HomeAccountAvatarAction(
+            avatarUrl = avatarUrl,
+            unreadCount = unreadCount,
+            showUnreadBadge = showUnreadBadge,
+            onClick = onAccountClick,
+        )
     }
 }

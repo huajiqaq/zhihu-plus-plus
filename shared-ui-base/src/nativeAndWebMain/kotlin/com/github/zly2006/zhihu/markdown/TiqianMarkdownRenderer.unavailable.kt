@@ -21,12 +21,30 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.github.zly2006.zhihu.i18n.ReaderStrings
+import com.github.zly2006.zhihu.platform.SettingsStore
 import com.github.zly2006.zhihu.ui.components.SegmentCreationRange
 import com.github.zly2006.zhihu.util.SegmentHighlightSpan
 import com.github.zly2006.zhihu.viewmodel.comment.SegmentCommentEvents
 import com.hrm.markdown.parser.ast.Document
 
 actual val isTiqianMarkdownRendererAvailable: Boolean = false
+
+actual val isCustomMathFontSupported: Boolean = false
+
+internal actual fun validateDisplayFont(bytes: ByteArray): Unit =
+    error("Custom math fonts are unavailable on this platform")
+
+internal actual suspend fun loadCustomMathFont(font: ImportedMathFont): ByteArray =
+    error("Custom math fonts are unavailable on this platform")
+
+actual suspend fun importMathFont(settings: SettingsStore, name: String, bytes: ByteArray): Unit =
+    error("Custom math fonts are unavailable on this platform")
+
+actual suspend fun selectMathFont(settings: SettingsStore, font: ImportedMathFont?): Unit =
+    error("Custom math fonts are unavailable on this platform")
+
+actual suspend fun deleteMathFont(settings: SettingsStore, font: ImportedMathFont): Unit =
+    error("Custom math fonts are unavailable on this platform")
 
 @Composable
 internal actual fun rememberTiqianMarkdownSearchState(): MarkdownSearchState =
@@ -47,6 +65,7 @@ actual fun PlatformTiqianMarkdown(
     lineHeightFromFontSize: Float,
     blockSpacingScale: Float,
     mathFontFamilyId: String?,
+    mathFont: CustomMathFontState,
     onLinkClick: (String) -> Unit,
     header: (@Composable () -> Unit)?,
     footer: (@Composable () -> Unit)?,

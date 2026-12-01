@@ -39,7 +39,7 @@ import kotlinx.serialization.json.put
 
 class CollectionsViewModel(
     val urlToken: String,
-) : PaginationViewModel<ZhihuCollection>(typeOf<ZhihuCollection>()) {
+) : PaginationViewModel<ZhihuCollection>(typeOf<ZhihuCollection>(), retainPagingOnRefreshFailure = true) {
     var isCreatingCollection by mutableStateOf(false)
         private set
     var createCollectionError by mutableStateOf<String?>(null)

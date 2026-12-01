@@ -18,10 +18,10 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,10 +29,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,98 +47,101 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.github.zly2006.zhihu.data.OfficialBadge
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
 import com.github.zly2006.zhihu.navigation.Navigator
 import com.github.zly2006.zhihu.navigation.Person
-import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.navigation.Topic
 import com.github.zly2006.zhihu.theme.AppSkinTokens
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.components.AppCard
 import com.github.zly2006.zhihu.ui.components.AppChip
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.AuthorBadge
+import com.github.zly2006.zhihu.ui.components.appTitleClickActions
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.util.formatCompactCount
 import com.github.zly2006.zhihu.util.formatFullDateTime
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 
+/** 只包围作者行，在两种样式下保持与正文左缘对齐。 */
+@Composable
+internal fun ReadingAuthorSurface(
+    useCards: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cardInset = AppDimens.Space8
+    val authorContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(
+                horizontal = AppDimens.PageHorizontalPadding - if (useCards) cardInset else 0.dp,
+                vertical = AppDimens.Space4,
+            ),
+            content = content,
+        )
+    }
+    if (useCards) {
+        AppCard(Modifier.fillMaxWidth().padding(horizontal = cardInset)) { authorContent() }
+    } else {
+        Column(Modifier.fillMaxWidth()) {
+            authorContent()
+            HorizontalDivider(thickness = AppDimens.DividerThickness)
+        }
+    }
+}
+
+@Composable
+internal fun ArticleContentTitle(
+    title: String,
+    skin: AppSkinTokens,
+    onOpenQuestion: (() -> Unit)?,
+    onTitleDoubleClick: () -> Unit,
+) {
+    Text(
+        text = title,
+        style = skin.title2,
+        fontWeight = FontWeight.SemiBold,
+        color = skin.onSurface,
+        modifier = Modifier
+            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space8)
+            .testTag(ARTICLE_FULL_TITLE_TAG)
+            .semantics { heading() }
+            .appTitleClickActions(onClick = onOpenQuestion, onDoubleClick = onTitleDoubleClick),
+    )
+}
+
 @Composable
 internal fun ArticleMainHeader(
-    article: Article,
     viewModel: ArticleViewModel,
     navigator: Navigator,
     environment: PaginationEnvironment,
-    skin: AppSkinTokens,
-    displayTitle: String,
-    showContentTitle: Boolean,
 ) {
-    if (showContentTitle) {
-        Text(
-            text = displayTitle,
-            style = skin.title2,
-            fontWeight = FontWeight.SemiBold,
-            color = skin.onSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = AppDimens.Space12)
-                .testTag(ARTICLE_FULL_TITLE_TAG)
-                .semantics { heading() }
-                .then(
-                    if (article.type == ArticleType.Answer && viewModel.questionId > 0) {
-                        Modifier.clickable {
-                            navigator.onNavigate(Question(viewModel.questionId, displayTitle))
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
-    }
-    if (viewModel.authorName.isNotBlank()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = AppDimens.Space8),
-        ) {
-            ArticleAuthorIdentity(
-                viewModel = viewModel,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    navigator.onNavigate(
-                        Person(
-                            id = viewModel.authorId,
-                            urlToken = viewModel.authorUrlToken,
-                            name = viewModel.authorName,
-                        ),
-                    )
-                },
+    ReadingByline(
+        name = viewModel.authorName,
+        avatarUrl = viewModel.authorAvatarSrc,
+        avatarDescription = ContentStrings.authorAvatar,
+        headline = viewModel.authorBio,
+        badge = viewModel.authorBadge,
+        enabled = viewModel.authorId.isNotBlank() || viewModel.authorUrlToken.isNotBlank(),
+        onAuthorClick = {
+            navigator.onNavigate(Person(viewModel.authorId, viewModel.authorUrlToken, viewModel.authorName))
+        },
+    ) {
+        if (viewModel.canFollowAuthor) {
+            ReadingAuthorFollowButton(
+                following = viewModel.authorIsFollowing,
+                changing = viewModel.authorFollowChanging,
+                onClick = { viewModel.toggleAuthorFollow(environment) },
+                modifier = Modifier.testTag(ARTICLE_AUTHOR_FOLLOW_TAG),
             )
-            if (viewModel.canFollowAuthor) {
-                ArticleAuthorFollowButton(
-                    following = viewModel.authorIsFollowing,
-                    changing = viewModel.authorFollowChanging,
-                    onClick = { viewModel.toggleAuthorFollow(environment) },
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(AppDimens.Space8))
-    }
-    if (article.type == ArticleType.Answer) {
-        viewModel.ipInfo?.takeIf { it.isNotBlank() }?.let { ipInfo ->
-            Text(
-                text = ContentStrings.ipLocation(ipInfo),
-                modifier = Modifier.testTag(ARTICLE_IP_INFO_TAG),
-                color = skin.onSurfaceVariantSummary,
-                style = skin.footnote2,
-            )
-            Spacer(modifier = Modifier.height(AppDimens.Space8))
         }
     }
 }
@@ -163,12 +169,11 @@ internal fun ArticleMainMetadata(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
     }
     val endorsements = viewModel.endorsements
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        horizontalAlignment = Alignment.Start,
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
     ) {
         if (pinAnswerDate) {
             ArticleDateTexts(viewModel)
@@ -180,7 +185,6 @@ internal fun ArticleMainMetadata(
             onShowVoters = onShowVoters,
         )
         if (endorsements.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -191,7 +195,6 @@ internal fun ArticleMainMetadata(
             }
         }
     }
-    Spacer(modifier = Modifier.height(16.dp))
 }
 
 @Composable
@@ -220,24 +223,15 @@ private fun ArticleVotersSocialCredit(
     environment: PaginationEnvironment,
     onShowVoters: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    Spacer(modifier = Modifier.height(8.dp))
-    Box(
-        modifier = Modifier.fillMaxWidth().height(
-            with(density) {
-                MaterialTheme.typography.bodySmall.lineHeight
-                    .toDp()
-            },
-        ),
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         val text = viewModel.votersSocialText.ifBlank {
             when (article.type) {
                 ArticleType.Answer -> ContentStrings.answerUpvotes(viewModel.votersTotal, formatCompactCount(viewModel.votersTotal))
                 ArticleType.Article -> ContentStrings.articleUpvotes(viewModel.votersTotal, formatCompactCount(viewModel.votersTotal))
             }
         }
-        val votersTextModifier = if (article.type == ArticleType.Answer) {
-            Modifier.clickable {
+        val votersTextModifier = if (article.type == ArticleType.Answer && viewModel.httpClient != null) {
+            Modifier.contentClickable {
                 onShowVoters()
                 if (viewModel.voters.isEmpty()) {
                     viewModel.loadMoreVoters(environment, reset = true)
@@ -268,78 +262,93 @@ private fun ArticleVotersSocialCredit(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ArticleAuthorIdentity(
-    viewModel: ArticleViewModel,
+internal fun ReadingByline(
+    name: String,
+    avatarUrl: String,
+    avatarDescription: String,
+    headline: String,
+    badge: OfficialBadge?,
+    onAuthorClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    enabled: Boolean = true,
+    maxLines: Int = 1,
+    trailing: @Composable () -> Unit,
 ) {
     val skin = LocalAppSkinTokens.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.clickable(
-            enabled = viewModel.authorId.isNotBlank() || viewModel.authorUrlToken.isNotBlank(),
-            onClick = onClick,
-        ),
+    val textMeasurer = rememberTextMeasurer()
+    val minimumWidth = with(LocalDensity.current) {
+        textMeasurer.measure(name.take(4), style = skin.title4, softWrap = false).size.width.toDp() +
+            AppDimens.Space32 + AppDimens.Space8
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (viewModel.authorAvatarSrc.isNotEmpty()) {
-            AsyncImage(
-                model = viewModel.authorAvatarSrc,
-                contentDescription = ContentStrings.authorAvatar,
-                modifier = Modifier
-                    .size(AppDimens.Space40)
-                    .clip(CircleShape),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(AppDimens.Space40)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            )
-        }
-        Spacer(modifier = Modifier.width(AppDimens.Space8))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = viewModel.authorName,
-                    style = skin.title4,
-                    color = skin.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (viewModel.authorBadge != null) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    AuthorBadge(
-                        badge = viewModel.authorBadge,
-                        compact = false,
+        Row(
+            modifier = modifier
+                .widthIn(min = minimumWidth)
+                .weight(1f)
+                .heightIn(min = AppDimens.TouchTarget)
+                .contentClickable(enabled = enabled, onClick = onAuthorClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val avatarModifier = Modifier
+                .size(AppDimens.Space32)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            if (avatarUrl.isNotEmpty()) {
+                AsyncImage(model = avatarUrl, contentDescription = avatarDescription, modifier = avatarModifier)
+            } else {
+                Box(avatarModifier)
+            }
+            Spacer(modifier = Modifier.width(AppDimens.Space8))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = name,
+                        style = skin.title4,
+                        color = skin.onSurface,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (badge != null) {
+                        Spacer(modifier = Modifier.width(AppDimens.Space4))
+                        AuthorBadge(badge)
+                    }
+                }
+                if (headline.isNotEmpty()) {
+                    Text(
+                        text = headline,
+                        style = skin.footnote2,
+                        color = skin.onSurfaceVariantSummary,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (viewModel.authorBio.isNotEmpty()) {
-                Text(
-                    text = viewModel.authorBio,
-                    style = skin.main,
-                    color = skin.onSurfaceVariantSummary,
-                )
-            }
         }
+        trailing()
     }
 }
 
 @Composable
-private fun ArticleAuthorFollowButton(
+internal fun ReadingAuthorFollowButton(
     following: Boolean,
     changing: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val skin = LocalAppSkinTokens.current
     AppTextButton(
         onClick = onClick,
         enabled = !changing,
-        contentPadding = PaddingValues(horizontal = AppDimens.Space8, vertical = AppDimens.ElevationNone),
-        modifier = Modifier.testTag(ARTICLE_AUTHOR_FOLLOW_TAG),
+        contentPadding = PaddingValues(horizontal = AppDimens.Space8),
+        modifier = modifier.heightIn(min = AppDimens.TouchTarget),
     ) {
         Text(
             text = if (following) ContentStrings.following else ContentStrings.follow,

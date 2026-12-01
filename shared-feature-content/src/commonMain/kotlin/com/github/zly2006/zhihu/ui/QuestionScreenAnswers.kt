@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,25 +32,24 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.data.Feed
 import com.github.zly2006.zhihu.data.FeedDisplayItem
 import com.github.zly2006.zhihu.data.target
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
-import com.github.zly2006.zhihu.ui.components.AppCard
 import com.github.zly2006.zhihu.ui.components.AppDimens
-import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.util.formatRelativeTime
 
 /** 缓存保留原始数据，日期与计数只在展示时按当前语言格式化。 */
@@ -71,10 +69,12 @@ internal fun QuestionAnswerStrip(
     items: List<FeedDisplayItem>,
     onSelect: (FeedDisplayItem) -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     val stripState = rememberLazyListState()
     val snap = rememberSnapFlingBehavior(stripState)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val previewWidth = (maxWidth * 0.82f).coerceIn(AppDimens.Space160, AppDimens.Space240)
+        val maxPreviewWidth = AppDimens.Space240 * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val previewWidth = (maxWidth * 0.82f).coerceIn(AppDimens.Space160, maxPreviewWidth).coerceAtMost(maxWidth)
         LazyRow(
             state = stripState,
             flingBehavior = snap,
@@ -83,79 +83,54 @@ internal fun QuestionAnswerStrip(
         ) {
             items(items, key = { it.stableKey }) { sourceItem ->
                 val item = sourceItem.localizedQuestionAnswer()
-                AppCard(
-                    modifier = Modifier.width(previewWidth).testTag("question_answer_strip_${item.stableKey}"),
-                    onClick = { onSelect(item) },
-                    containerColor = if (settingSkinIsMiuix()) {
-                        LocalAppSkinTokens.current.surface
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    contentColor = LocalAppSkinTokens.current.onSurface,
+                Column(
+                    modifier = Modifier
+                        .width(previewWidth)
+                        .testTag("question_answer_strip_${item.stableKey}")
+                        .contentClickable { onSelect(item) }
+                        .padding(AppDimens.Space8),
+                    verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
                 ) {
-                    Column(
-                        Modifier.padding(AppDimens.Space12),
-                        verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!item.avatarSrc.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = item.avatarSrc,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(24.dp).clip(CircleShape),
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .background(
-                                            if (settingSkinIsMiuix()) {
-                                                LocalAppSkinTokens.current.surfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.secondaryContainer
-                                            },
-                                            CircleShape,
-                                        ),
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = item.authorName.orEmpty(),
-                                style = if (settingSkinIsMiuix()) LocalAppSkinTokens.current.footnote2 else MaterialTheme.typography.labelMedium,
-                                color = if (settingSkinIsMiuix()) {
-                                    LocalAppSkinTokens.current.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        val avatar = Modifier.size(AppDimens.AvatarSizeSmall).clip(CircleShape)
+                        if (item.avatarSrc.isNullOrBlank()) {
+                            Box(avatar.background(skin.surfaceVariant))
+                        } else {
+                            AsyncImage(
+                                model = item.avatarSrc,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = avatar,
                             )
                         }
                         Text(
-                            text = if (item.isQualityFiltered) item.qualityFilterReason.orEmpty() else item.summary.orEmpty().ifBlank { item.title },
-                            modifier = if (item.isQualityFiltered) Modifier.testTag("feed_quality_filter_reason") else Modifier,
-                            style = if (settingSkinIsMiuix()) LocalAppSkinTokens.current.footnote1 else MaterialTheme.typography.bodySmall,
-                            color = if (settingSkinIsMiuix()) {
-                                LocalAppSkinTokens.current.onSurfaceVariantSummary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = item.details.orEmpty(),
-                            style = if (settingSkinIsMiuix()) LocalAppSkinTokens.current.footnote2 else MaterialTheme.typography.labelSmall,
-                            color = if (settingSkinIsMiuix()) {
-                                LocalAppSkinTokens.current.onSurfaceVariantSummary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            text = item.authorName.orEmpty(),
+                            style = skin.footnote1,
+                            fontWeight = FontWeight.Medium,
+                            color = skin.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Text(
+                        text = if (item.isQualityFiltered) item.qualityFilterReason.orEmpty() else item.summary.orEmpty().ifBlank { item.title },
+                        modifier = if (item.isQualityFiltered) Modifier.testTag("feed_quality_filter_reason") else Modifier,
+                        style = skin.body2,
+                        color = skin.onSurface,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = item.details.orEmpty(),
+                        style = skin.footnote2,
+                        color = skin.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

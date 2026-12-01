@@ -32,8 +32,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -56,7 +60,27 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationRail as MiuixNavigationRailComponent
+import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
+
+@Composable
+internal actual fun MiuixPageTurnSurface(
+    modifier: Modifier,
+    opacityFraction: Float,
+    content: @Composable () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val foreground = colors.onSurfaceContainer.copy(alpha = opacityFraction)
+    MiuixSurface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = colors.surfaceContainer.copy(alpha = opacityFraction),
+        contentColor = foreground,
+        shadowElevation = AppDimens.ElevationNone,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides foreground, content = content)
+    }
+}
 
 @Composable
 internal actual fun MiuixBottomBar(items: List<BottomBarItem>, modifier: Modifier, floating: Boolean) {
@@ -171,12 +195,13 @@ internal actual fun MiuixDraggableRefreshButton(
     modifier: Modifier,
     opacityFraction: Float,
     compact: Boolean,
+    shape: Shape?,
     content: @Composable () -> Unit,
 ) {
     top.yukonga.miuix.kmp.basic.FloatingActionButton(
         onClick = onClick,
         modifier = modifier,
-        shape = if (compact) RoundedCornerShape(16.dp) else androidx.compose.foundation.shape.CircleShape,
+        shape = shape ?: if (compact) RoundedCornerShape(16.dp) else androidx.compose.foundation.shape.CircleShape,
         containerColor = MiuixTheme.colorScheme.primary.copy(alpha = opacityFraction),
         minWidth = if (compact) 48.dp else top.yukonga.miuix.kmp.basic.FloatingActionButtonDefaults.MinWidth,
         minHeight = if (compact) 48.dp else top.yukonga.miuix.kmp.basic.FloatingActionButtonDefaults.MinHeight,

@@ -18,6 +18,8 @@
 package com.github.zly2006.zhihu.viewmodel
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import com.github.zly2006.zhihu.markdown.CUSTOM_MATH_FONTS_KEY
+import com.github.zly2006.zhihu.markdown.SELECTED_MATH_FONT_KEY
 import com.github.zly2006.zhihu.notification.NotificationSettingsStore
 import com.github.zly2006.zhihu.notification.NotificationType
 import com.github.zly2006.zhihu.platform.MapSettingsStore
@@ -82,6 +84,29 @@ class WebDavBackupScopeTest {
         assertEquals("https://dav.example/backup/", settings.getString("webdav_url", ""), "恢复不能覆盖本机 WebDAV 地址")
         assertEquals(120, settings.getInt("contentFontSize", 0), "普通设置仍要恢复：${model.status}")
         assertEquals(setOf(FIXTURE_BASIC_AUTH), server.authorizations.toSet(), "上传和恢复的每个请求都带标准 Basic 认证头")
+    }
+
+    @Test
+    fun importedFontReferencesStayLocalButTiqianDefaultStillSyncs() = withWebDav { server, database ->
+        val settings = MapSettingsStore().apply {
+            putString(CUSTOM_MATH_FONTS_KEY, "local-font-catalog")
+            putString(SELECTED_MATH_FONT_KEY, "local-font-id")
+            putString("tiqian_math_font", "lete")
+        }
+        val model = WebDavSyncViewModel(settings, database, MemoryNotificationSettings(), server.client)
+        model.url.setTextAndPlaceCursorAtEnd("https://dav.example/backup/")
+        model.upload()
+        model.awaitIdle()
+        val body = server.uploaded.getValue("settings.json")
+        assertFalse(CUSTOM_MATH_FONTS_KEY in body)
+        assertFalse(SELECTED_MATH_FONT_KEY in body)
+        assertTrue("tiqian_math_font" in body)
+        server.remoteSettings = """{"version":1,"exportTime":0,"entries":{"customMathFonts":{"type":"string","value":"remote-catalog"},"selectedMathFont":{"type":"string","value":"remote-font"},"tiqian_math_font":{"type":"string","value":"stix"}}}"""
+        model.restore()
+        model.awaitIdle()
+        assertEquals("local-font-catalog", settings.getString(CUSTOM_MATH_FONTS_KEY, ""))
+        assertEquals("local-font-id", settings.getString(SELECTED_MATH_FONT_KEY, ""))
+        assertEquals("stix", settings.getString("tiqian_math_font", ""))
     }
 
     @Test

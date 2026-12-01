@@ -46,11 +46,6 @@ ktlint {
     }
 }
 
-/** 内容过滤数据库在测试类结束时关闭，测试类不复用同一 JVM。 */
-tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
-    forkEvery = 1
-}
-
 kotlin {
     android {
         namespace = "com.github.zly2006.zhihu.shared"
@@ -102,11 +97,6 @@ kotlin {
         wasmJsMain.dependencies {
             implementation(libs.coil.network.ktor3)
         }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.ktor.client.mock)
-        }
         androidMain {
             dependencies {
                 implementation(libs.androidx.activity.compose)
@@ -134,10 +124,6 @@ kotlin {
         }
         findByName("macosMain")?.dependencies {
             implementation(libs.ktor.client.darwin)
-        }
-        jvmTest.dependencies {
-            implementation(libs.jb.compose.ui.test)
-            implementation(libs.jsoup)
         }
     }
 }

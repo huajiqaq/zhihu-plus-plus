@@ -484,15 +484,6 @@ fun AppearanceSettingsScreen(
                 modifier = Modifier.testTag("appearanceSettings.floatingBottomBarStyle"),
             )
 
-            var showCreateFab by rememberSetting(settings, "showCreateFab", true)
-            SettingItemWithSwitch(
-                title = { Text(SettingsStrings.showCreateButton) },
-                description = { Text(SettingsStrings.showCreateButtonDescription) },
-                checked = showCreateFab,
-                onCheckedChange = { showCreateFab = it },
-                settingKey = "showCreateFab",
-            )
-
             var fabOpacity by rememberSetting(settings, PREF_FAB_OPACITY, DEFAULT_FAB_OPACITY)
             SettingItem(
                 title = { Text(SettingsStrings.floatingButtonOpacity) },

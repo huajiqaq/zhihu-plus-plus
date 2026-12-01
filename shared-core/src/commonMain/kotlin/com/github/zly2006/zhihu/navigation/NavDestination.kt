@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.nav.core.NavKey
 @Serializable
 sealed interface NavDestination : NavKey
 
-/** 底栏和侧栏的可配置目标。主分页标签在 [MainTabs] 内切换而不压栈；[OnlineHistory] 打开 [OnlineHistoryRoute]。 */
+/** 底栏和侧栏的可配置目标，都在 [MainTabs] 的分页内切换而不压栈。 */
 interface TopLevelDestination {
     val name: String
 }
@@ -87,23 +87,18 @@ data object HotList : TopLevelDestination {
         get() = "HotList"
 }
 
-/** 本地浏览历史的独立页面；底栏使用 [OnlineHistory]，此路由不加入主分页标签列表。 */
-@Serializable
-data object History : NavDestination, TopLevelDestination {
-    override val name: String
-        get() = "History"
-}
-
-/** 可配置底栏和侧栏中的在线历史入口，打开 [OnlineHistoryRoute]，不加入主 pager。 */
+/** 在线历史主分页；未放进导航栏时由账号面板打开 [HistoryRoute]。 */
 @Serializable
 data object OnlineHistory : TopLevelDestination {
     override val name: String
         get() = "OnlineHistory"
 }
 
-/** 在线浏览历史页面；底栏、侧栏、启动页及账号快捷入口共用这条普通 route。 */
+/** 浏览历史的普通路由，供账号面板和本地记录使用；默认显示在线记录，[local] 指定本地记录。 */
 @Serializable
-data object OnlineHistoryRoute : NavDestination
+data class HistoryRoute(
+    val local: Boolean = false,
+) : NavDestination
 
 @Serializable
 data object MyCollections : TopLevelDestination {
@@ -372,6 +367,7 @@ data class Pin(
     val id: Long,
     val authorName: String = "",
     val readingQueueSourceId: String? = null,
+    val excerpt: String = "",
 ) : NavDestination {
     override fun hashCode(): Int = id.hashCode()
 

@@ -20,8 +20,6 @@
 package com.github.zly2006.zhihu.notification
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import com.github.zly2006.zhihu.account.BrowserSessionStatus
 import com.github.zly2006.zhihu.account.ZhihuAccountStore
 import com.github.zly2006.zhihu.i18n.NotificationsStrings
 import com.github.zly2006.zhihu.navigation.NavDestination
@@ -47,11 +45,7 @@ fun WebSystemNotificationHost(
     onOpen: (NavDestination) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val adapter = owner.adapter
-    LaunchedEffect(accountStore, adapter) {
-        accountStore.browserSessionStatus.collect { adapter.refreshAccount() }
-    }
-    RunningSystemNotificationHost(accountStore, adapter, onOpen, content)
+    RunningSystemNotificationHost(accountStore, owner.adapter, onOpen, content)
 }
 
 internal class WebSystemNotificationAdapter : RunningSystemNotificationAdapter {
@@ -101,15 +95,10 @@ internal class WebSystemNotificationAdapter : RunningSystemNotificationAdapter {
         }
     }
 
-    fun refreshAccount() { changed?.invoke() }
-
     override fun observeChanges(onChange: () -> Unit): AutoCloseable {
         changed = onChange
         return AutoCloseable { if (changed === onChange) changed = null }
     }
-
-    override fun accountStateKnown(accounts: ZhihuAccountStore): Boolean =
-        accounts.session.login || accounts.browserSessionStatus.value in setOf(BrowserSessionStatus.Guest, BrowserSessionStatus.Expired)
 
     override suspend fun withStateLock(block: suspend () -> Unit) {
         val connection = checkNotNull(bridge)

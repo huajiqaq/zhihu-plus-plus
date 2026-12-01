@@ -58,8 +58,7 @@ internal val ZhihuSavedAccount.displayName: String
 internal fun IdentityManagementContent(
     state: IdentityManagementState,
     savedAccounts: ZhihuAccounts,
-    browserSession: Boolean = false,
-    browserListRequested: Boolean = true,
+    browserPlatform: Boolean = false,
     sessionChangeBlocked: Boolean,
     onRetry: () -> Unit,
     onSwitchTargetChange: (ZhihuIdentityAccount) -> Unit,
@@ -67,18 +66,6 @@ internal fun IdentityManagementContent(
     onSwitchLoginAccountChange: (ZhihuSavedAccount) -> Unit,
     onCreate: () -> Unit,
 ) {
-    if (browserSession) {
-        SettingItemGroup {
-            SettingItem(
-                title = { Text(SettingsStrings.fetchIdentities) },
-                description = { Text(AccountStrings.webIdentitySessionNote) },
-                icon = { AppIcon(Icons.Default.Refresh, null) },
-                enabled = !state.loading && !state.busy && !sessionChangeBlocked,
-                onClick = onRetry,
-                modifier = Modifier.testTag("identityManagement.browserLoad"),
-            )
-        }
-    }
     if (state.loading && state.accounts.isEmpty()) {
         Box(
             modifier = Modifier
@@ -157,7 +144,7 @@ internal fun IdentityManagementContent(
                 )
             }
         }
-    } else if (!state.loading && state.errorMessage == null && (!browserSession || browserListRequested)) {
+    } else if (!state.loading && state.errorMessage == null) {
         SettingItemGroup {
             SettingItem(
                 title = { Text(SettingsStrings.noAccountsFound) },
@@ -174,7 +161,7 @@ internal fun IdentityManagementContent(
     run {
         val otherAccounts = savedAccounts.accounts.filterNot { it.id == savedAccounts.activeAccountId }
         SettingItemGroup(
-            title = if (browserSession) AccountStrings.webTabAccount else SettingsStrings.otherSavedAccounts,
+            title = if (browserPlatform) AccountStrings.webTabAccount else SettingsStrings.otherSavedAccounts,
         ) {
             otherAccounts.forEach { account ->
                 SettingItem(

@@ -29,43 +29,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.theme.LocalAppTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
-import top.yukonga.miuix.kmp.basic.DropdownDefaults
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.glassSurface
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
@@ -201,77 +189,34 @@ internal actual object MiuixSettingsRenderer {
         onExpandedChange: (Boolean) -> Unit,
         onSelect: (Int) -> Unit,
     ) {
-        val currentEnabled by rememberUpdatedState(enabled)
+        val canSelect = enabled && options.isNotEmpty()
+        val entries = remember(options, summaries) {
+            options.mapIndexed { index, label -> AppSelectionOption(label, summary = summaries?.getOrNull(index)) }
+        }
         Box {
-            SettingItem(
-                modifier = modifier,
-                title = title,
-                description = description,
-                icon = icon,
-                onClick = if (enabled) ({ onExpandedChange(true) }) else null,
-                endAction = {
-                    selectValue(options.getOrElse(selectedIndex) { "" }, enabled, fieldModifier)
-                },
-                enabled = enabled,
-                settingKey = settingKey,
-                highlightedKey = highlightedKey,
-                onPositioned = onPositioned,
-                bringIntoViewRequester = bringIntoViewRequester,
-            )
-            val backdrop = LocalAppPopupBackdrop.current ?: LocalAppBackdrop.current
-            if (useMiuixGlassStyle() && backdrop != null && summaries == null && icon == null && fieldModifier == Modifier) {
-                if (!rememberNavEntryOnTop()) return
-                val surface = glassSurface(
-                    backdrop,
-                    GlassPopupDefaults.visuals(style = GlassDefaults.style(LocalAppTheme.current.isDarkTheme)),
-                )
-                val dropdownColors = DropdownDefaults.dropdownColors(
-                    containerColor = Color.Transparent,
-                    selectedContainerColor = Color.Transparent,
-                )
-                val hapticFeedback = LocalHapticFeedback.current
-                /** 材质只绘制在弹窗内容上，宿主的退出与滚动行为保持原样。 */
-                OverlayListPopup(
-                    show = expanded && enabled,
-                    alignment = PopupPositionProvider.Align.End,
-                    onDismissRequest = { onExpandedChange(false) },
-                    renderInRootScaffold = true,
-                ) {
-                    Box(modifier = surface(RoundedCornerShape(16.dp))) {
-                        ListPopupColumn {
-                            options.forEachIndexed { index, label ->
-                                DropdownImpl(
-                                    item = DropdownItem(text = label, enabled = enabled),
-                                    optionSize = options.size,
-                                    isSelected = index == selectedIndex,
-                                    index = index,
-                                    dropdownColors = dropdownColors,
-                                    enabled = enabled && expanded,
-                                    onSelectedIndexChange = {
-                                        if (currentEnabled && expanded) {
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                            onExpandedChange(false)
-                                            onSelect(it)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                MiuixPrimitives.selectionDropdown(
-                    options = options,
-                    selectedIndex = selectedIndex,
-                    summaries = summaries,
-                    enabled = enabled,
-                    expanded = expanded,
-                    onDismissRequest = { onExpandedChange(false) },
-                    onSelect = {
-                        onExpandedChange(false)
-                        if (currentEnabled) onSelect(it)
-                    },
-                    renderInRootScaffold = true,
+            MiuixPrimitives.selectionDropdown(
+                options = entries,
+                selectedIndex = selectedIndex,
+                enabled = canSelect,
+                expanded = expanded,
+                onDismissRequest = { onExpandedChange(false) },
+                onSelect = onSelect,
+                renderInRootScaffold = true,
+                modifier = Modifier,
+                offset = DpOffset.Zero,
+            ) { valueAnchor ->
+                SettingItem(
+                    modifier = modifier.semantics { role = Role.DropdownList },
+                    title = title,
+                    description = description,
+                    icon = icon,
+                    onClick = if (canSelect) ({ onExpandedChange(true) }) else null,
+                    endAction = { selectValue(options.getOrNull(selectedIndex).orEmpty(), canSelect, fieldModifier.then(valueAnchor)) },
+                    enabled = canSelect,
+                    settingKey = settingKey,
+                    highlightedKey = highlightedKey,
+                    onPositioned = onPositioned,
+                    bringIntoViewRequester = bringIntoViewRequester,
                 )
             }
         }
@@ -294,7 +239,8 @@ internal actual object MiuixSettingsRenderer {
                 text = text,
                 modifier = Modifier.weight(1f, fill = false).padding(end = AppDimens.Space8),
                 fontSize = tokens.body2.fontSize,
-                color = if (enabled) tokens.onSurfaceVariantSummary else tokens.disabledOnSecondaryVariant,
+                color = actionColor,
+                textAlign = TextAlign.End,
             )
             DropdownArrowEndAction(actionColor = actionColor)
         }

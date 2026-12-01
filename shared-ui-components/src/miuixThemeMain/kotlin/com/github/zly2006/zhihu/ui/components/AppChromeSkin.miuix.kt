@@ -18,8 +18,9 @@
 package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSizeIn
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -84,13 +83,15 @@ import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixNativeTopBar
 
+private val glassTopBarContentPadding = Modifier.padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space8)
+
 @Composable
 actual fun AppOverlayHost(content: @Composable () -> Unit) {
     /** 同树 popup 必须绘制在背景 blur 外；此宿主不能登记玻璃采样源，避免悬浮控件采样自身。 */
     MiuixScaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { content() }
+    ) { AppTextContextMenuSkin(content) }
 }
 
 @Composable
@@ -125,6 +126,7 @@ internal actual fun MiuixTopBar(
     centered: Boolean,
     windowInsets: WindowInsets,
 ) {
+    val useGlass = useMiuixHyperOS4Style()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -137,8 +139,12 @@ internal actual fun MiuixTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = AppDimens.MiuixTopBarHeight)
-                .padding(start = TopAppBarDefaults.NavigationIconPadding, end = TopAppBarDefaults.ActionIconPadding),
+                .then(if (useGlass) glassTopBarContentPadding else Modifier)
+                .heightIn(min = if (useGlass) TopAppBarDefaults.CollapsedHeight else AppDimens.MiuixTopBarHeight)
+                .padding(
+                    start = if (useGlass) GlassTopAppBarDefaults.HorizontalPadding else TopAppBarDefaults.NavigationIconPadding,
+                    end = if (useGlass) GlassTopAppBarDefaults.HorizontalPadding else TopAppBarDefaults.ActionIconPadding,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             navigationIcon()
@@ -150,9 +156,19 @@ internal actual fun MiuixTopBar(
             ) {
                 ProvideTextStyle(LocalAppSkinTokens.current.title3, content = title)
             }
-            actions()
+            MiuixTopBarActions(content = actions)
         }
     }
+}
+
+@Composable
+private fun MiuixTopBarActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = if (useMiuixHyperOS4Style()) Arrangement.spacedBy(AppDimens.Space8) else Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 internal actual class MiuixPageTitleBarScrollState internal constructor(
@@ -163,6 +179,11 @@ internal actual class MiuixPageTitleBarScrollState internal constructor(
 
     actual fun collapse() {
         state.state.heightOffset = state.state.heightOffsetLimit
+    }
+
+    actual fun expand() {
+        state.state.heightOffset = 0f
+        state.state.contentOffset = 0f
     }
 }
 
@@ -184,10 +205,15 @@ internal actual fun MiuixPageTitleBar(
     containerColor: Color,
     multilineTitle: Boolean,
     onTitleClick: (() -> Unit)?,
+    onExpandedTitleClick: (() -> Unit)?,
+    onTitleDoubleClick: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    val useGlass = useMiuixGlassStyle()
+    val useGlass = useMiuixHyperOS4Style()
     val state = scrollState?.state?.state
+    val expandedTitleClick = if (multilineTitle) onExpandedTitleClick ?: onTitleClick else onTitleClick
+    val hasCollapsedTitleAction = onTitleClick != null || onTitleDoubleClick != null
+    val hasTitleAction = hasCollapsedTitleAction || expandedTitleClick != null
     val titleMeasure = if ((multilineTitle || useGlass) && state != null) {
         Modifier.layout { measurable, constraints ->
             /** 原生布局测量大标题时写入实际范围，但不会修正旧偏移。 */
@@ -201,101 +227,126 @@ internal actual fun MiuixPageTitleBar(
     } else {
         Modifier
     }
-    /** 发布玻璃顶栏不提供 titlePadding 或标题点击槽；复杂标题保留原生布局和交互。 */
-    if (useGlass && !multilineTitle && onTitleClick == null) {
-        GlassTopAppBar(
-            title = title,
-            largeTitle = title,
-            subtitle = subtitle.orEmpty(),
-            modifier = modifier.then(titleTag?.let { Modifier.testTag(it) } ?: Modifier).then(titleMeasure),
-            backdrop = LocalAppBackdrop.current,
-            style = GlassDefaults.style(LocalAppTheme.current.isDarkTheme),
-            progressiveBlur = true,
-            bandBrush = GlassTopAppBarDefaults.bandBrush(containerColor),
-            buttonSize = AppDimens.TouchTarget,
-            scrollBehavior = scrollState?.state,
-            navigationIcon = {
-                onBack?.let {
-                    MiuixBackButton(it, backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier, Icons.AutoMirrored.Filled.ArrowBack, WidgetsStrings.goBack)
-                }
-            },
-            actions = actions,
-        )
-        return
-    }
-    val density = LocalDensity.current
     var navigationWidth by remember { mutableIntStateOf(-1) }
     var actionsWidth by remember { mutableIntStateOf(-1) }
     val collapsedTitleVisible by remember(scrollState) {
         derivedStateOf { (scrollState?.state?.state?.collapsedFraction ?: 0f) * 3f >= 1f }
     }
-    Box(modifier.then(if (onTitleClick == null) titleTag?.let { Modifier.testTag(it) } ?: Modifier else Modifier), propagateMinConstraints = true) {
-        MiuixNativeTopBar(
-            title = title,
-            modifier = titleMeasure.appGlassBlur(
-                shape = RectangleShape,
-                tint = containerColor.copy(alpha = 0.30f),
-            ),
-            color = appGlassContainerColor(containerColor),
-            titleColor = LocalAppSkinTokens.current.onSurface,
-            largeTitle = title,
-            largeTitleColor = LocalAppSkinTokens.current.onSurface,
-            subtitle = subtitle.orEmpty(),
-            subtitleColor = LocalAppSkinTokens.current.onSurfaceVariantSummary,
-            scrollBehavior = scrollState?.state,
-            titlePadding = if (multilineTitle) AppDimens.PageHorizontalPadding else TopAppBarDefaults.TitlePadding,
-            navigationIcon = {
-                Box(Modifier.onSizeChanged { navigationWidth = it.width }) {
-                    onBack?.let {
-                        if (useGlass) {
-                            MiuixBackButton(it, backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier, Icons.AutoMirrored.Filled.ArrowBack, WidgetsStrings.goBack)
-                        } else {
-                            AppBackButton(it, modifier = backTag?.let { Modifier.testTag(it) } ?: Modifier)
-                        }
-                    }
-                }
-            },
-            actions = { Row(Modifier.onSizeChanged { actionsWidth = it.width }, content = actions) },
-        )
-        onTitleClick?.let { click ->
-            /** 原生顶栏吞掉点击，标题层须避开已测量的按钮区域。 */
-            Column(
-                Modifier
-                    .matchParentSize()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
-                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
-            ) {
-                Row(Modifier.fillMaxWidth().height(TopAppBarDefaults.CollapsedHeight)) {
-                    Spacer(Modifier.width(with(density) { navigationWidth.coerceAtLeast(0).toDp() } + TopAppBarDefaults.NavigationIconPadding))
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().then(
-                            if (collapsedTitleVisible && navigationWidth >= 0 && actionsWidth >= 0) {
-                                (titleTag?.let { Modifier.testTag(it) } ?: Modifier)
-                                    .semantics {
-                                        heading()
-                                        contentDescription = title
-                                    }.clickable(onClick = click)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    )
-                    Spacer(Modifier.width(with(density) { actionsWidth.coerceAtLeast(0).toDp() } + TopAppBarDefaults.ActionIconPadding))
-                }
-                if (!collapsedTitleVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .then(titleTag?.let { Modifier.testTag(it) } ?: Modifier)
-                            .semantics {
-                                heading()
-                                contentDescription = title
-                            }.clickable(onClick = click),
-                    )
+    val navigation: @Composable () -> Unit = {
+        Box(if (hasCollapsedTitleAction) Modifier.onSizeChanged { navigationWidth = it.width } else Modifier) {
+            onBack?.let {
+                val button = backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier
+                if (useGlass) {
+                    MiuixBackButton(it, button, Icons.AutoMirrored.Filled.ArrowBack, WidgetsStrings.goBack)
+                } else {
+                    AppBackButton(it, modifier = button)
                 }
             }
+        }
+    }
+    val actionRow: @Composable RowScope.() -> Unit = {
+        MiuixTopBarActions(
+            if (hasCollapsedTitleAction) Modifier.onSizeChanged { actionsWidth = it.width } else Modifier,
+            content = actions,
+        )
+    }
+    val foreground = if (useGlass) glassTopBarContentPadding else Modifier
+    Box(
+        modifier.then(if (!hasTitleAction && titleTag != null) Modifier.testTag(titleTag) else Modifier),
+        propagateMinConstraints = true,
+    ) {
+        if (useGlass) {
+            val backdrop = miuixGlassBackdrop()
+            GlassTopAppBar(
+                title = title,
+                largeTitle = title,
+                subtitle = subtitle.orEmpty(),
+                modifier = if (backdrop == null) titleMeasure.background(containerColor) else titleMeasure,
+                backdrop = backdrop,
+                style = GlassDefaults.style(LocalAppTheme.current.isDarkTheme),
+                progressiveBlur = true,
+                bandBrush = GlassTopAppBarDefaults.bandBrush(containerColor),
+                contentModifier = foreground,
+                scrollBehavior = scrollState?.state,
+                navigationIcon = navigation,
+                actions = actionRow,
+            )
+        } else {
+            MiuixNativeTopBar(
+                title = title,
+                modifier = titleMeasure.appGlassBlur(shape = RectangleShape, tint = containerColor.copy(alpha = 0.30f)),
+                color = appGlassContainerColor(containerColor),
+                titleColor = LocalAppSkinTokens.current.onSurface,
+                largeTitle = title,
+                largeTitleColor = LocalAppSkinTokens.current.onSurface,
+                subtitle = subtitle.orEmpty(),
+                subtitleColor = LocalAppSkinTokens.current.onSurfaceVariantSummary,
+                scrollBehavior = scrollState?.state,
+                titlePadding = if (multilineTitle) AppDimens.PageHorizontalPadding else TopAppBarDefaults.TitlePadding,
+                navigationIcon = navigation,
+                actions = actionRow,
+            )
+        }
+        if (hasTitleAction) {
+            MiuixTitleHitArea(
+                title = title,
+                titleTag = titleTag,
+                useGlass = useGlass,
+                foreground = foreground,
+                expanded = !collapsedTitleVisible,
+                navigationWidth = navigationWidth,
+                actionsWidth = actionsWidth,
+                onTitleClick = if (collapsedTitleVisible) onTitleClick else expandedTitleClick,
+                onTitleDoubleClick = onTitleDoubleClick,
+            )
+        }
+    }
+}
+
+/** 原生顶栏只接收字符串；标题热区避开安全边距和实际测量的操作区。 */
+@Composable
+private fun BoxScope.MiuixTitleHitArea(
+    title: String,
+    titleTag: String?,
+    useGlass: Boolean,
+    expanded: Boolean,
+    navigationWidth: Int,
+    actionsWidth: Int,
+    onTitleDoubleClick: (() -> Unit)?,
+    foreground: Modifier,
+    onTitleClick: (() -> Unit)? = null,
+) {
+    if (!expanded && (navigationWidth < 0 || actionsWidth < 0)) return
+    val hitArea = Modifier
+        .matchParentSize()
+        .then(foreground)
+        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+    val titleModifier = (titleTag?.let { Modifier.testTag(it) } ?: Modifier)
+        .semantics {
+            if (expanded) heading()
+            contentDescription = title
+        }.appTitleClickActions(onClick = onTitleClick, onDoubleClick = onTitleDoubleClick)
+    if (expanded) {
+        Column(hitArea) {
+            Spacer(Modifier.height(TopAppBarDefaults.CollapsedHeight))
+            Box(Modifier.fillMaxWidth().weight(1f).then(titleModifier))
+        }
+    } else {
+        val density = LocalDensity.current
+        val start = with(density) { navigationWidth.toDp() } +
+            if (useGlass) GlassTopAppBarDefaults.HorizontalPadding else TopAppBarDefaults.NavigationIconPadding
+        val end = with(density) { actionsWidth.toDp() } +
+            if (useGlass) GlassTopAppBarDefaults.HorizontalPadding else TopAppBarDefaults.ActionIconPadding
+        Box(hitArea) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(TopAppBarDefaults.CollapsedHeight)
+                    .padding(start = start, end = end)
+                    .then(titleModifier),
+            )
         }
     }
 }
@@ -309,43 +360,76 @@ internal actual fun MiuixCompactTopBar(
     onBack: (() -> Unit)?,
     backTag: String?,
     containerColor: Color?,
+    onTitleDoubleClick: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    if (useMiuixGlassStyle()) {
-        GlassTopAppBar(
-            title = title,
-            subtitle = subtitle.orEmpty(),
-            expandable = false,
-            modifier = modifier.then(titleTag?.let { Modifier.testTag(it) } ?: Modifier),
-            backdrop = LocalAppBackdrop.current,
-            style = GlassDefaults.style(LocalAppTheme.current.isDarkTheme),
-            progressiveBlur = true,
-            bandBrush = GlassTopAppBarDefaults.bandBrush(containerColor ?: LocalAppSkinTokens.current.surface),
-            buttonSize = AppDimens.TouchTarget,
-            navigationIcon = {
-                onBack?.let {
-                    MiuixBackButton(it, backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier, Icons.AutoMirrored.Filled.ArrowBack, WidgetsStrings.goBack)
+    val useGlass = useMiuixHyperOS4Style()
+    val hasTitleAction = onTitleDoubleClick != null
+    val foreground = if (useGlass) glassTopBarContentPadding else Modifier
+    var navigationWidth by remember { mutableIntStateOf(-1) }
+    var actionsWidth by remember { mutableIntStateOf(-1) }
+    val navigation: @Composable () -> Unit = {
+        Box(if (hasTitleAction) Modifier.onSizeChanged { navigationWidth = it.width } else Modifier) {
+            onBack?.let {
+                val button = backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier
+                if (useGlass) {
+                    MiuixBackButton(it, button, Icons.AutoMirrored.Filled.ArrowBack, WidgetsStrings.goBack)
+                } else {
+                    AppBackButton(it, modifier = button)
                 }
-            },
-            actions = actions,
-        )
-        return
+            }
+        }
     }
-    MiuixSmallTopAppBar(
-        title = title,
-        navigationIcon = {
-            onBack?.let { AppBackButton(it, modifier = backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier) }
-        },
-        subtitle = subtitle.orEmpty(),
-        modifier = modifier
-            .then(titleTag?.let { Modifier.testTag(it) } ?: Modifier)
-            .appGlassBlur(
-                shape = RectangleShape,
-                tint = (containerColor ?: LocalAppSkinTokens.current.surfaceContainer).copy(alpha = 0.30f),
-            ),
-        color = appGlassContainerColor(containerColor ?: LocalAppSkinTokens.current.surface),
-        actions = actions,
-    )
+    val actionRow: @Composable RowScope.() -> Unit = {
+        val measureActions = if (hasTitleAction) Modifier.onSizeChanged { actionsWidth = it.width } else Modifier
+        MiuixTopBarActions(measureActions, content = actions)
+    }
+    Box(
+        modifier.then(if (!hasTitleAction && titleTag != null) Modifier.testTag(titleTag) else Modifier),
+        propagateMinConstraints = true,
+    ) {
+        val surface = containerColor ?: LocalAppSkinTokens.current.surface
+        if (useGlass) {
+            val backdrop = miuixGlassBackdrop()
+            GlassTopAppBar(
+                title = title,
+                subtitle = subtitle.orEmpty(),
+                expandable = false,
+                modifier = if (backdrop == null) Modifier.background(surface) else Modifier,
+                backdrop = backdrop,
+                style = GlassDefaults.style(LocalAppTheme.current.isDarkTheme),
+                progressiveBlur = true,
+                bandBrush = GlassTopAppBarDefaults.bandBrush(surface),
+                contentModifier = foreground,
+                navigationIcon = navigation,
+                actions = actionRow,
+            )
+        } else {
+            MiuixSmallTopAppBar(
+                title = title,
+                navigationIcon = navigation,
+                subtitle = subtitle.orEmpty(),
+                modifier = Modifier.appGlassBlur(
+                    shape = RectangleShape,
+                    tint = (containerColor ?: LocalAppSkinTokens.current.surfaceContainer).copy(alpha = 0.30f),
+                ),
+                color = appGlassContainerColor(surface),
+                actions = actionRow,
+            )
+        }
+        if (hasTitleAction) {
+            MiuixTitleHitArea(
+                title = title,
+                titleTag = titleTag,
+                useGlass = useGlass,
+                foreground = foreground,
+                expanded = false,
+                navigationWidth = navigationWidth,
+                actionsWidth = actionsWidth,
+                onTitleDoubleClick = onTitleDoubleClick,
+            )
+        }
+    }
 }
 
 @Composable
@@ -358,15 +442,15 @@ internal actual fun MiuixBackButton(
     val tokens = LocalAppSkinTokens.current
     val isDefaultBack = image.name.substringAfterLast('.') == "ArrowBack"
     val mirrorChevron = isDefaultBack && image.autoMirror && LocalLayoutDirection.current == LayoutDirection.Rtl
-    if (useMiuixGlassStyle()) {
+    if (useMiuixHyperOS4Style()) {
         GlassIconButton(
             onClick = onClick,
             modifier = modifier
                 .requiredSizeIn(minWidth = AppDimens.TouchTarget, minHeight = AppDimens.TouchTarget)
+                .padding((AppDimens.TouchTarget - GlassTopAppBarDefaults.ButtonSize) / 2)
                 .semantics(mergeDescendants = true) { role = Role.Button },
-            backdrop = LocalAppBackdrop.current,
+            backdrop = miuixGlassBackdrop(),
             style = GlassDefaults.style(LocalAppTheme.current.isDarkTheme),
-            size = AppDimens.TouchTarget,
         ) {
             AppIcon(
                 imageVector = if (isDefaultBack) MiuixIcons.ChevronBackward else image,

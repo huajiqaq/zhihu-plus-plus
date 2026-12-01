@@ -92,11 +92,6 @@ internal class ReaderDisplayFailure(
     val displayMessage: () -> String,
 ) : IllegalStateException(diagnosticMessage)
 
-data class PinLikeResult(
-    val isLiked: Boolean,
-    val likeCount: Int,
-)
-
 suspend fun fetchPinLinkCardPreview(
     linkCard: DataHolder.Pin.ContentLinkCard,
     env: ZhihuApiEnvironment,

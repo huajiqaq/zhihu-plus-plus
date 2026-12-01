@@ -27,13 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -159,14 +153,9 @@ private fun readableToolbarColor(color: Color): Color {
     return if (maxOf(foreground, background) >= 4.5f * minOf(foreground, background)) color else lerp(tokens.surface, color, 0.2f)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WebPageAction(label: String, icon: ImageVector, onClick: () -> Unit) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
-    ) {
+    AppTooltip(label) {
         AppIconButton(onClick = onClick) { AppIcon(icon, label) }
     }
 }

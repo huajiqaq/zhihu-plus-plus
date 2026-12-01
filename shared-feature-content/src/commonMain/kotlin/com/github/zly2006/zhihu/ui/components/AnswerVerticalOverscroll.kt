@@ -17,11 +17,13 @@
 
 package com.github.zly2006.zhihu.ui.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,22 +68,31 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel.CachedAnswerContent
 import kotlin.math.abs
-import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlin.math.tanh
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -104,123 +115,62 @@ fun AnswerVerticalOverscroll(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val hapticFeedback = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
-
+    val window = LocalWindowInfo.current
     val maxOverscrollPx = with(density) { MAX_OVERSCROLL_DP.dp.toPx() }
     val triggerThresholdPx = with(density) {
         (TRIGGER_THRESHOLD_DP / normalizedAnswerSwitchSensitivity(answerSwitchSensitivity)).dp.toPx()
     }
-
-    val overscrollOffset = remember { Animatable(0f) }
-    var hasTriggeredHaptic by remember { mutableStateOf(false) }
-    var rawDragAccumulator by remember { mutableFloatStateOf(0f) }
+    val overscrollOffset = rememberAnswerOverscroll(maxOverscrollPx, triggerThresholdPx)
     val currentOnOverscrollOffsetChange by rememberUpdatedState(onOverscrollOffsetChange)
-
     LaunchedEffect(overscrollOffset) {
-        snapshotFlow { overscrollOffset.value }
-            .collect { currentOnOverscrollOffsetChange(it) }
+        snapshotFlow { overscrollOffset.value }.collect { currentOnOverscrollOffsetChange(it) }
     }
-
-    // nestedScrollConnection 没有带 key 重新 remember，因此用 rememberUpdatedState 保证它总能读到最新值。
     val currentCanGoPrevious by rememberUpdatedState(previousAnswer != null)
     val currentCanGoNext by rememberUpdatedState(nextAnswer != null)
     val currentOnNavigatePrevious by rememberUpdatedState(onNavigatePrevious)
     val currentOnNavigateNext by rememberUpdatedState(onNavigateNext)
-    val currentTriggerThresholdPx by rememberUpdatedState(triggerThresholdPx)
-
-    val nestedScrollConnection = remember {
+    val currentAtTop by rememberUpdatedState(isAtTop)
+    val currentAtBottom by rememberUpdatedState(isAtBottom)
+    val nestedScrollConnection = remember(overscrollOffset, isContentNonScrollable) {
         object : NestedScrollConnection {
+            var touchDelta = 0f
+            var consumeTouchFling = false
+
+            /** UserInput 包含滚轮；只可使用本次触摸移动中正文尚未消耗的同向位移。 */
+            fun contactDelta(available: Offset, source: NestedScrollSource): Float =
+                if (source == NestedScrollSource.UserInput && !isContentNonScrollable) {
+                    available.y.coerceIn(minOf(0f, touchDelta), maxOf(0f, touchDelta))
+                } else {
+                    0f
+                }
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (overscrollOffset.value != 0f && !overscrollOffset.isRunning) {
-                    val delta = available.y
-                    val currentOffset = overscrollOffset.value
-                    if ((currentOffset > 0 && delta < 0) || (currentOffset < 0 && delta > 0)) {
-                        val newRaw = rawDragAccumulator + delta
-                        if ((rawDragAccumulator > 0 && newRaw <= 0) || (rawDragAccumulator < 0 && newRaw >= 0)) {
-                            rawDragAccumulator = 0f
-                            coroutineScope.launch { overscrollOffset.snapTo(0f) }
-                            hasTriggeredHaptic = false
-                            return Offset(0f, delta)
-                        }
-                        rawDragAccumulator = newRaw
-                        val newOffset = dampedOverscrollOffset(
-                            rawDelta = rawDragAccumulator,
-                            maxOverscrollPx = maxOverscrollPx,
-                            dampingFactor = DAMPING_FACTOR,
-                        )
-                        coroutineScope.launch { overscrollOffset.snapTo(newOffset) }
-                        if (hasTriggeredHaptic && abs(newOffset) < currentTriggerThresholdPx) {
-                            hasTriggeredHaptic = false
-                        }
-                        return Offset(0f, delta)
-                    }
-                }
-                return Offset.Zero
+                val delta = contactDelta(available, source)
+                val raw = overscrollOffset.raw
+                if (raw * delta >= 0f) return Offset.Zero
+                val used = delta.coerceIn(-abs(raw), abs(raw))
+                overscrollOffset.dragBy(used, currentCanGoPrevious, currentCanGoNext)
+                touchDelta -= used
+                return Offset(0f, used)
             }
 
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                val delta = available.y
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val delta = contactDelta(available, source)
+                if (source == NestedScrollSource.UserInput) touchDelta = 0f
                 if (delta == 0f) return Offset.Zero
-
-                val atTop = isAtTop()
-                val atBottom = isAtBottom()
-                val canOverscrollDown = delta > 0 && atTop && currentCanGoPrevious
-                val canOverscrollUp = delta < 0 && atBottom && currentCanGoNext
-                if (canOverscrollDown ||
-                    canOverscrollUp ||
-                    (overscrollOffset.value > 0 && delta > 0) ||
-                    (overscrollOffset.value < 0 && delta < 0)
-                ) {
-                    rawDragAccumulator += delta
-                    val newOffset = dampedOverscrollOffset(
-                        rawDelta = rawDragAccumulator,
-                        maxOverscrollPx = maxOverscrollPx,
-                        dampingFactor = DAMPING_FACTOR,
-                    )
-                    coroutineScope.launch { overscrollOffset.snapTo(newOffset) }
-                    if (!hasTriggeredHaptic && abs(newOffset) >= currentTriggerThresholdPx) {
-                        hasTriggeredHaptic = true
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    return Offset(0f, delta)
+                val previous = currentCanGoPrevious && currentAtTop()
+                val next = currentCanGoNext && currentAtBottom()
+                return if (overscrollOffset.dragBy(delta, previous, next)) {
+                    Offset(0f, delta)
+                } else {
+                    Offset.Zero
                 }
-                return Offset.Zero
             }
 
-            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (overscrollOffset.value != 0f) {
-                    val currentOffset = overscrollOffset.value
-                    var didNavigate = false
-                    if (abs(currentOffset) >= currentTriggerThresholdPx) {
-                        if (currentOffset > 0 && currentCanGoPrevious) {
-                            currentOnNavigatePrevious()
-                            didNavigate = true
-                        } else if (currentOffset < 0 && currentCanGoNext) {
-                            currentOnNavigateNext()
-                            didNavigate = true
-                        }
-                    }
-                    rawDragAccumulator = 0f
-                    hasTriggeredHaptic = false
-                    if (!didNavigate) {
-                        overscrollOffset.animateTo(
-                            0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
-                        )
-                    }
-                    return available
-                }
-                return androidx.compose.ui.unit.Velocity.Zero
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!consumeTouchFling) return Velocity.Zero
+                consumeTouchFling = false
+                return available
             }
         }
     }
@@ -230,95 +180,30 @@ fun AnswerVerticalOverscroll(
             .fillMaxSize()
             .clipToBounds()
             .nestedScroll(nestedScrollConnection)
-            .then(
-                if (isContentNonScrollable) {
-                    // 使用 Unit key 避免手势处理中途重建 handler；current* 引用负责读取实时更新。
-                    Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                rawDragAccumulator = 0f
-                                hasTriggeredHaptic = false
-                                var dragStarted = false
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-
-                                    val delta = change.positionChange().y
-                                    if (!dragStarted) {
-                                        val totalDx = change.position.x - down.position.x
-                                        val totalDy = change.position.y - down.position.y
-                                        if (totalDy.absoluteValue <= viewConfiguration.touchSlop ||
-                                            totalDy.absoluteValue <= totalDx.absoluteValue
-                                        ) {
-                                            continue
-                                        }
-                                        dragStarted = true
-                                    }
-
-                                    val canDragDown = delta > 0 && currentCanGoPrevious
-                                    val canDragUp = delta < 0 && currentCanGoNext
-                                    val continuing = (overscrollOffset.value > 0 && delta > 0) ||
-                                        (overscrollOffset.value < 0 && delta < 0)
-                                    val reversing = (overscrollOffset.value > 0 && delta < 0) ||
-                                        (overscrollOffset.value < 0 && delta > 0)
-
-                                    if (canDragDown || canDragUp || continuing || reversing) {
-                                        change.consume()
-                                        rawDragAccumulator += delta
-                                        if ((rawDragAccumulator > 0 && !currentCanGoPrevious) ||
-                                            (rawDragAccumulator < 0 && !currentCanGoNext)
-                                        ) {
-                                            rawDragAccumulator = 0f
-                                        }
-                                        val newOffset = dampedOverscrollOffset(
-                                            rawDelta = rawDragAccumulator,
-                                            maxOverscrollPx = maxOverscrollPx,
-                                            dampingFactor = DAMPING_FACTOR,
-                                        )
-                                        coroutineScope.launch { overscrollOffset.snapTo(newOffset) }
-                                        if (!hasTriggeredHaptic && abs(newOffset) >= currentTriggerThresholdPx) {
-                                            hasTriggeredHaptic = true
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                        if (hasTriggeredHaptic && abs(newOffset) < currentTriggerThresholdPx) {
-                                            hasTriggeredHaptic = false
-                                        }
-                                    }
-                                }
-
-                                val currentOffset = overscrollOffset.value
-                                var didNavigate = false
-                                if (abs(currentOffset) >= currentTriggerThresholdPx) {
-                                    if (currentOffset > 0 && currentCanGoPrevious) {
-                                        currentOnNavigatePrevious()
-                                        didNavigate = true
-                                    } else if (currentOffset < 0 && currentCanGoNext) {
-                                        currentOnNavigateNext()
-                                        didNavigate = true
-                                    }
-                                }
-                                rawDragAccumulator = 0f
-                                hasTriggeredHaptic = false
-                                if (!didNavigate) {
-                                    coroutineScope.launch {
-                                        overscrollOffset.animateTo(
-                                            0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
+            .pointerInput(overscrollOffset, isContentNonScrollable, window.isWindowFocused) {
+                if (!window.isWindowFocused) return@pointerInput
+                detectAnswerSwipe(
+                    orientation = Orientation.Vertical,
+                    pass = PointerEventPass.Initial,
+                    onDrag = { delta ->
+                        nestedScrollConnection.consumeTouchFling = false
+                        if (isContentNonScrollable) {
+                            overscrollOffset.dragBy(delta, currentCanGoPrevious, currentCanGoNext)
+                        } else {
+                            nestedScrollConnection.touchDelta = delta
+                            false
                         }
-                    }
-                } else {
-                    Modifier
-                },
-            ),
+                    },
+                    onFinish = { released ->
+                        nestedScrollConnection.touchDelta = 0f
+                        val commit = released && window.isWindowFocused
+                        nestedScrollConnection.consumeTouchFling = commit && !isContentNonScrollable && overscrollOffset.raw != 0f
+                        val offset = overscrollOffset.finish(commit)
+                        if (offset > 0 && currentCanGoPrevious) currentOnNavigatePrevious()
+                        if (offset < 0 && currentCanGoNext) currentOnNavigateNext()
+                    },
+                )
+            },
     ) {
         if (overscrollOffset.value > 0 && previousAnswer != null) {
             val progress = (overscrollOffset.value / triggerThresholdPx).coerceIn(0f, 1.5f)
@@ -465,11 +350,108 @@ private const val MAX_OVERSCROLL_DP = 200f
 private const val TRIGGER_THRESHOLD_DP = 80f
 private const val DAMPING_FACTOR = 1.2f
 
-internal fun dampedOverscrollOffset(
-    rawDelta: Float,
-    maxOverscrollPx: Float,
-    dampingFactor: Float,
-): Float {
-    val sign = if (rawDelta >= 0) 1f else -1f
-    return sign * maxOverscrollPx * tanh(abs(rawDelta) / (maxOverscrollPx * dampingFactor))
+/** 鼠标不占有手势；Compose 的 cancel 是已消费的 up，不能按一次真实松手提交。 */
+internal suspend fun PointerInputScope.detectAnswerSwipe(
+    orientation: Orientation,
+    pass: PointerEventPass,
+    onDrag: (Float) -> Boolean,
+    onFinish: (released: Boolean) -> Unit,
+) {
+    val vertical = orientation == Orientation.Vertical
+    awaitEachGesture {
+        var down: PointerInputChange
+        do {
+            down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+        } while (
+            currentEvent.type != PointerEventType.Press ||
+            (down.type != PointerType.Touch && down.type != PointerType.Stylus)
+        )
+        var started = false
+        var released = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent(pass)
+                val change = event.changes.singleOrNull() ?: break
+                if (change.id != down.id || change.type != down.type || change.isConsumed) break
+                if (!change.pressed) {
+                    released = event.type == PointerEventType.Release && change.changedToUp()
+                    break
+                }
+                if (event.type != PointerEventType.Move) break
+                val delta = if (started) {
+                    val movement = change.positionChange()
+                    if (vertical) movement.y else movement.x
+                } else {
+                    val total = change.position - down.position
+                    val along = if (vertical) total.y else total.x
+                    val across = if (vertical) total.x else total.y
+                    if (abs(across) > viewConfiguration.touchSlop && abs(across) >= abs(along)) break
+                    if (abs(along) <= viewConfiguration.touchSlop) continue
+                    started = true
+                    along - sign(along) * viewConfiguration.touchSlop
+                }
+                if (delta != 0f && onDrag(delta)) change.consume()
+            }
+        } finally {
+            onFinish(released)
+        }
+    }
+}
+
+@Composable
+internal fun rememberAnswerOverscroll(maxPx: Float, thresholdPx: Float): AnswerOverscrollState {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    return remember(maxPx, thresholdPx, scope, haptics) {
+        AnswerOverscrollState(maxPx, thresholdPx, scope) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+}
+
+/** 手势位移同步更新以判断真实松手时的位置；只有回弹使用动画。 */
+internal class AnswerOverscrollState(
+    private val maxPx: Float,
+    private val thresholdPx: Float,
+    private val scope: CoroutineScope,
+    private val onThreshold: () -> Unit,
+) {
+    var raw = 0f
+        private set
+    var value by mutableFloatStateOf(0f)
+        private set
+    var isDragging by mutableStateOf(false)
+        private set
+    private var rebound: Job? = null
+
+    fun dragBy(delta: Float, previous: Boolean, next: Boolean): Boolean {
+        if (delta == 0f || (raw == 0f && ((delta > 0f && !previous) || (delta < 0f && !next)))) return false
+        rebound?.cancel()
+        rebound = null
+        val wasReady = isDragging && abs(value) >= thresholdPx
+        raw += delta
+        if ((raw > 0f && !previous) || (raw < 0f && !next)) raw = 0f
+        isDragging = true
+        value = maxPx * tanh(raw / (maxPx * DAMPING_FACTOR))
+        if (!wasReady && abs(value) >= thresholdPx) onThreshold()
+        return true
+    }
+
+    /** 返回非零位移仅代表确实释放且超出门槛，导航是否成功不影响复位。 */
+    fun finish(released: Boolean): Float {
+        if (!isDragging) return 0f
+        isDragging = false
+        raw = 0f
+        val offset = value
+        if (released && offset != 0f) {
+            rebound = scope.launch {
+                animate(
+                    offset,
+                    0f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                ) { v, _ -> value = v }
+            }
+        } else {
+            value = 0f
+        }
+        return if (released && abs(offset) >= thresholdPx) offset else 0f
+    }
 }

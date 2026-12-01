@@ -51,7 +51,7 @@ actual fun appPrivateTextFile(name: String): AppTextFile {
     }
 }
 
-/** 只枚举本应用的普通偏好。账号会话、WebDAV 连接及第三方凭据不读写明文存储。 */
+/** 普通偏好与账号存储分离；此通道排除 WebDAV 连接及第三方凭据。 */
 internal class WebSettingsStore(
     private val prefix: String,
 ) : SettingsStore() {

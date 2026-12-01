@@ -51,14 +51,14 @@ internal class ArticleBottomBarState {
     internal var previousOffsetScrollValue by mutableIntStateOf(0)
     internal var isSnapping by mutableStateOf(false)
 
-    val obscuredHeightPx by derivedStateOf {
-        val visibleHeight = if (showSlot) {
+    val visibleHeightPx by derivedStateOf {
+        if (showSlot) {
             (heightPx - offset.value).coerceIn(0f, heightPx)
         } else {
             0f
         }
-        navigationBarHeightPx + visibleHeight
     }
+    val obscuredHeightPx by derivedStateOf { navigationBarHeightPx + visibleHeightPx }
 }
 
 @Composable

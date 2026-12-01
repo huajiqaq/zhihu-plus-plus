@@ -20,6 +20,7 @@ package com.github.zly2006.zhihu.ui.components
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color.BLACK
 import android.graphics.Color.TRANSPARENT
 import android.os.Build
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.graphics.drawable.toDrawable
@@ -55,6 +57,12 @@ import com.github.zly2006.zhihu.viewmodel.filter.androidKeywordWeightExtractor
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
+
+@Composable
+actual fun platformPrefersRefreshButton(): Boolean = LocalConfiguration.current.touchscreen == Configuration.TOUCHSCREEN_NOTOUCH
+
+@Composable
+internal actual fun platformAllowsListFloatingControls(tabletSized: Boolean): Boolean = tabletSized
 
 /** 手柄是独立的窗口：保留菜单的键盘焦点，但让窗外触摸直接交给手柄或正文，不能在按下时清空选区。 */
 internal actual val hrmSelectionToolbarPopupProperties = PopupProperties(

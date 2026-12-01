@@ -306,7 +306,7 @@ async function checkDebugShell() {
     assert.equal(config.output.publicPath, 'auto');
 }
 
-async function checkBootstrap(href, mode, supported = true, existingController = false, notificationOnly = false) {
+async function checkBootstrap(href, mode, supported = true, existingController = false, notificationOnly = false, cold = false) {
     const base = new URL('./', href).href;
     const injected = deferred(), calls = [];
     const window = new EventTarget();
@@ -316,14 +316,24 @@ async function checkBootstrap(href, mode, supported = true, existingController =
     const metas = {'zhihu-cache-mode': mode, 'zhihu-version-name': '2', 'zhihu-version-code': '2',
         'zhihu-build-id': 'b'.repeat(20), 'zhihu-resource-base': mode === 'debug' ? './' : 'app-resources/2-2/',
         'zhihu-app-entry': 'zhihu.js'};
-    const detail = {textContent: ''};
+    const html = readFileSync(resolve(__dirname, '../../wasmJsMain/resources/index.html'), 'utf8');
+    const nodes = new Map([...html.matchAll(/\bid="([\w-]+)"[^>]*>([^<]*)/g)].map(([, id, text]) => [id, Object.assign(new EventTarget(), {textContent: text.trim()})]));
+    nodes.get('boot-retry').hidden = true;
+    const messages = [nodes.get('boot-message').textContent];
+    Object.defineProperty(nodes.get('boot-message'), 'textContent', {set: text => messages.push(text)});
     const document = {baseURI: href, documentElement: {lang: 'en'},
         querySelector: selector => ({content: metas[/name="([^"]+)"/.exec(selector)[1]]}),
-        getElementById: id => id === 'boot-detail' ? detail : null, createElement: () => ({}), body: {appendChild: script => injected.resolve(script)}};
+        getElementById: id => nodes.get(id), createElement: () => ({}), body: {appendChild: script => { nodes.set(script.id, script); injected.resolve(script); }}};
     const snapshot = {schema: 1, mode: 'production', available: true, phase: 'idle',
         running: {versionCode: 1, versionName: '1', buildId: 'a'.repeat(20)}, cached: {versionCode: 1, versionName: '1', buildId: 'a'.repeat(20)},
         cachedBytes: 100, coreBytes: 100, downloadedBytes: 0, totalBytes: 0, candidate: null, suppressed: false, error: null};
     const serviceWorker = new EventTarget();
+    const notify = value => {
+        const event = new Event('message');
+        event.source = serviceWorker.controller;
+        event.data = {type: 'zhihu-app-cache-changed-v1', snapshot: value};
+        serviceWorker.dispatchEvent(event);
+    };
     serviceWorker.controller = {scriptURL: base + 'zhihu-notifications-sw.js', postMessage: (data, ports) => {
         if (data.type === 'zhihu-app-cache-probe-v1') {
             if (!notificationOnly) ports[0].postMessage({protocol: 1});
@@ -332,6 +342,10 @@ async function checkBootstrap(href, mode, supported = true, existingController =
         }
         calls.push(data.action);
         if (notificationOnly) { ports[0].close(); return; }
+        if (cold && data.action === 'begin') {
+            notify({...snapshot, cached: null, phase: 'verifying', totalBytes: 0}); // Only the manifest so far.
+            notify({...snapshot, cached: null, phase: 'downloading', downloadedBytes: 1048576, totalBytes: 2097152});
+        }
         ports[0].postMessage({snapshot: data.mode === 'debug' ? {...snapshot, mode: 'debug', phase: 'disabled', available: false, cached: null, candidate: null} : snapshot,
             launch: data.action === 'begin' ? {resourceBase: base + 'app-resources/1-1/', entry: 'old.js', entryHash: 'a'.repeat(64)} : null});
         ports[0].close();
@@ -343,14 +357,16 @@ async function checkBootstrap(href, mode, supported = true, existingController =
     };
     const navigator = {serviceWorker: supported && (mode !== 'debug' || existingController) ? serviceWorker : undefined};
     const context = vm.createContext({window, location, document, navigator, URL, crypto: webcrypto, isSecureContext: supported,
-        caches: supported ? {} : undefined, MessageChannel, structuredClone, CustomEvent, Event, setTimeout, clearTimeout, console, btoa});
+        caches: supported ? {} : undefined, MessageChannel, structuredClone, CustomEvent, Event, setTimeout, clearTimeout, console, btoa,
+        MutationObserver: class { observe() {} }});
+    vm.runInContext(/<script id="app-error-handler">([\s\S]*?)<\/script>/.exec(html)[1], context);
     vm.runInContext(readFileSync(resolve(__dirname, '../../wasmJsMain/resources/zhihu-app-bootstrap.js'), 'utf8'), context);
     const script = await injected.promise;
-    assert.ok(detail.textContent.includes('memory'), 'startup distinguishes memory from download storage');
-    if (mode === 'production' && supported && !notificationOnly) assert.ok(detail.textContent.includes('Core download size:'));
     assert.equal(document.baseURI, href);
     assert.equal(script.id, 'app-script');
     if (mode === 'debug') {
+        assert.equal(nodes.get('boot-title').textContent, 'Loading…');
+        assert.ok(messages.every(text => !text), 'debug never presents a persistent download');
         assert.ok(script.src.startsWith(base + 'zhihu.js?visit='));
         assert.equal(window.zhihuAppCache.snapshot().phase, 'disabled');
         await window.zhihuAppCache.apply();
@@ -359,6 +375,7 @@ async function checkBootstrap(href, mode, supported = true, existingController =
         assert.equal(window.zhihuAppResourceBase, base, 'debug never restores the production resource base');
         assert.equal(window.zhihuAppCache.snapshot().cached, null);
     } else if (notificationOnly) {
+        assert.match(messages.at(-1), /Close older tabs/);
         assert.equal(window.zhihuAppCache.snapshot().error.code, 'worker-update-pending');
         assert.equal(window.zhihuAppCache.snapshot().available, false);
         assert.equal(window.zhihuAppCache.snapshot().cached, null);
@@ -366,17 +383,19 @@ async function checkBootstrap(href, mode, supported = true, existingController =
         assert.equal(script.src, base + 'app-resources/2-2/zhihu.js');
         assert.equal((await window.zhihuAppCache.restore()).error.code, 'worker-update-pending');
     } else if (supported) {
+        if (cold) {
+            assert.equal(messages.filter(Boolean).length, 1, 'no download copy before the core transfer');
+            assert.match(messages.find(Boolean), /Downloading and verifying core files: 1\.0 \/ 2\.0 MiB.*storage.*memory/);
+            assert.equal(messages.at(-1), '', 'the download prompt ends once the cache is complete');
+        } else assert.ok(messages.every(text => !text), 'an intact older build never flashes a download explanation');
         assert.equal(calls[0], 'begin', 'main is selected only after the worker completed bootstrap');
         assert.equal(script.src, base + 'app-resources/1-1/old.js');
         assert.ok(script.integrity.startsWith('sha256-'));
         assert.equal(window.zhihuAppResourceBase, base + 'app-resources/1-1/');
         assert.equal(window.zhihuAppCache.snapshot().running.versionCode, 1);
-        const notify = value => {
-            const event = new Event('message');
-            event.source = serviceWorker.controller;
-            event.data = {type: 'zhihu-app-cache-changed-v1', snapshot: value};
-            serviceWorker.dispatchEvent(event);
-        };
+        const atLaunch = messages.length;
+        notify({...snapshot, phase: 'downloading', totalBytes: 2097152, candidate: {versionCode: 2}});
+        assert.equal(messages.length, atLaunch, 'background updates cannot touch the startup UI before Compose is ready');
         notify({...snapshot, instance: 'worker-one', revision: 10, phase: 'idle', error: {code: 'cancelled'}});
         notify({...snapshot, instance: 'worker-one', revision: 9, phase: 'downloading'});
         assert.equal(window.zhihuAppCache.snapshot().phase, 'idle', 'late worker progress cannot undo a newer cancel result');
@@ -386,6 +405,7 @@ async function checkBootstrap(href, mode, supported = true, existingController =
         assert.equal(window.zhihuAppCache.snapshot().instance, 'worker-two', 'late messages from a terminated worker stay retired');
         assert.equal(window.zhihuAppCache.snapshot().phase, 'idle');
     } else {
+        assert.match(messages.at(-1), /caching is unavailable.*network/);
         assert.equal(window.zhihuAppCache.snapshot().phase, 'unavailable');
         assert.equal(window.zhihuAppCache.snapshot().available, false);
         assert.equal(script.src, base + 'app-resources/2-2/zhihu.js');
@@ -526,5 +546,6 @@ async function checkBootstrap(href, mode, supported = true, existingController =
         await checkBootstrap(href, 'production', false);
         await checkBootstrap(href, 'production', true, false, true);
     }
+    await checkBootstrap('https://example.test/', 'production', true, false, false, true);
     console.log('App cache: same/new version, immutable release, atomic failure/quota fallback, pinning, lazy reuse, concurrent clear, restart suppression, scope isolation, subpath/index bootstrap and debug/unavailable checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

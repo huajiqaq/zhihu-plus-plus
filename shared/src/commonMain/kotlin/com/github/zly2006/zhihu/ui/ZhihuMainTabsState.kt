@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,10 +40,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import com.github.zly2006.zhihu.navigation.Account
 import com.github.zly2006.zhihu.navigation.AppNavHost
 import com.github.zly2006.zhihu.navigation.Login
-import com.github.zly2006.zhihu.navigation.MainTabs
-import com.github.zly2006.zhihu.navigation.NavDestination
-import com.github.zly2006.zhihu.navigation.OnlineHistory
-import com.github.zly2006.zhihu.navigation.OnlineHistoryRoute
 import com.github.zly2006.zhihu.navigation.TopLevelDestination
 import com.github.zly2006.zhihu.navigation.loginNavigationRequestFlow
 import com.github.zly2006.zhihu.platform.PlatformBackHandler
@@ -122,11 +117,7 @@ class ZhihuMainTabsState internal constructor(
         ?: pages.indexOfFirst { it.bottomDestination == preferences.startDestination }.takeIf { it >= 0 }
         ?: 0
 
-    internal fun start(navHost: AppNavHost, navigate: (NavDestination) -> Unit) {
-        if (startupHandled) return
-        if (preferences.startDestination == OnlineHistory && pendingNavigation == null && navHost.backStack == listOf(MainTabs)) {
-            navigate(OnlineHistoryRoute)
-        }
+    internal fun start() {
         startupHandled = true
     }
 
@@ -136,13 +127,8 @@ class ZhihuMainTabsState internal constructor(
         coroutineScope.launch { scrollToPage(page, animate) }
     }
 
-    internal suspend fun alignPager(navigate: (NavDestination) -> Unit) {
+    internal suspend fun alignPager() {
         val request = pendingNavigation
-        if (request?.destination == OnlineHistory) {
-            pendingNavigation = null
-            navigate(OnlineHistoryRoute)
-            return
-        }
         val page = pageIndex(request?.destination ?: currentDestination)
         currentDestination = pages[page].bottomDestination
         pagerState.scrollToPage(page)
@@ -267,23 +253,21 @@ internal fun rememberZhihuMainTabs(
     detailHost: AppNavHost,
     layout: ZhihuMainPaneLayout,
     animatePageScroll: Boolean,
-    navigate: (NavDestination) -> Unit,
     onTabClicked: () -> Unit,
 ): ZhihuMainTabs {
     val preferences = state.preferences
     val pages = state.pages
     val isMainTabsPaneVisible = layout.isMainTabsPaneVisible
     val pendingNavigation = state.pendingNavigation
-    val currentNavigate by rememberUpdatedState(navigate)
     val barItems = preferences.selectedBottomBarItemKeys.mapNotNull { key -> MAIN_BOTTOM_BAR_ITEMS.firstOrNull { it.first.name == key } }
 
-    LaunchedEffect(state, navHost) { state.start(navHost, currentNavigate) }
+    LaunchedEffect(state) { state.start() }
     LaunchedEffect(navHost) {
         loginNavigationRequestFlow.collect { navHost.open(Login) }
     }
     LaunchedEffect(state, pages, pendingNavigation, isMainTabsPaneVisible) {
         if (!isMainTabsPaneVisible && pendingNavigation == null) return@LaunchedEffect
-        state.alignPager(currentNavigate)
+        state.alignPager()
         if (!isMainTabsPaneVisible) return@LaunchedEffect
         snapshotFlow { state.pagerState.currentPage }.collect(state::observeCurrentPage)
     }
@@ -303,12 +287,8 @@ internal fun rememberZhihuMainTabs(
     }
 
     fun navigateTopLevel(destination: TopLevelDestination) {
-        if (destination == OnlineHistory) {
-            navigate(OnlineHistoryRoute)
-        } else {
-            if (destination == Account && layout.hasOpenDetail) detailHost.popToRoot()
-            state.select(destination, animatePageScroll)
-        }
+        if (destination == Account && layout.hasOpenDetail) detailHost.popToRoot()
+        state.select(destination, animatePageScroll)
     }
     return ZhihuMainTabs(
         state = state,

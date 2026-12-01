@@ -59,7 +59,7 @@
     <string name="break_reminder_time">You’ve been browsing Zhihu for %1$s.
 
 Time for a break.</string>
-    <string name="bridge_denied">This request is outside this tab’s permissions. Open Account → Sign in to verify the account and grant the required private-read, interaction, creation or history permission.</string>
+    <string name="bridge_denied">The browser request bridge rejected this request. Check its destination or parameters.</string>
     <string name="bridge_expired">Your browser’s Zhihu session expired.</string>
     <string name="bridge_guest">Your browser is not signed in to Zhihu.</string>
     <string name="bridge_missing">No local Zhihu request bridge was found.</string>
@@ -70,17 +70,12 @@ Time for a break.</string>
     <string name="bridge_manager_version_unknown">The userscript manager version is missing or unrecognized. Safe redirect handling cannot be confirmed; update Tampermonkey and reload.</string>
     <string name="bridge_redirect_unsupported">This Tampermonkey version cannot safely block redirects. Update to 5.4 or newer and reload.</string>
     <string name="bridge_request_api_missing">GM_xmlhttpRequest is unavailable. Enable the script’s request permission and reload.</string>
-    <string name="bridge_cookie_api_missing">The manager does not provide the required GM.cookie list/set/delete API. Account operations cannot safely bind a session; enable the API permission or use a supported manager.</string>
-    <string name="bridge_web_locks_missing">This browser cannot coordinate QR session writes with Web Locks. Use official-page sign-in instead.</string>
-    <string name="bridge_secure_random_missing">This page has no secure randomUUID API for the QR cookie check. Use official-page sign-in instead.</string>
-    <string name="bridge_cookie_attributes_unsupported">The manager could not preserve the required HttpOnly, Secure and host-only cookie attributes. QR sign-in was stopped; use official-page sign-in.</string>
-    <string name="bridge_gesture_required">The click authorization expired or the installed bridge is outdated. Update the bridge, reload and press the authorization button again.</string>
+    <string name="bridge_cookie_api_missing">The manager does not provide GM.cookie list/set. Enable its Cookie API permission to import website sign-in or open account verification.</string>
     <string name="browser_file_read_failed">The browser could not read the selected file.</string>
     <string name="browser_direct_http_failed">The browser could not complete the request. Check the server’s CORS configuration, HTTPS/TLS certificate, and network connection; the browser did not expose a more specific cause.</string>
     <string name="web_html_download_requested">Download requested: %1$s. Check your browser’s downloads.</string>
     <string name="web_html_download_with_linked_images">Download requested: %1$s. %2$d images still need an internet connection. Check your browser’s downloads.</string>
     <string name="web_export_resource_failed">The browser could not read an export resource.</string>
-    <string name="browser_history_grant_expired">History access has expired. Refresh the current account, then authorize browsing history again in the userscript menu.</string>
     <string name="cannot_create_download_directory">Could not create the downloads folder.</string>
     <string name="cannot_create_download_file">Could not create the download file.</string>
     <string name="cannot_open_download_file">Could not open the download file.</string>
@@ -247,6 +242,7 @@ Time for a break.</string>
     <string name="notification_likes">Upvotes and likes</string>
     <string name="notification_reply">Replied to your comment</string>
     <string name="notification_saves">Saves</string>
+    <string name="history_save_failed">Could not save local browsing history.</string>
     <string name="operation_failed">Operation failed: %1$s</string>
     <string name="paid_content_unavailable">Could not load this content. Check your membership or purchase.</string>
     <string name="pin_id">Pin %1$d</string>

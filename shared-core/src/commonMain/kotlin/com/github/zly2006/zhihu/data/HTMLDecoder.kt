@@ -18,6 +18,7 @@
 package com.github.zly2006.zhihu.data
 
 import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Element
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -31,18 +32,23 @@ object HTMLDecoder : KSerializer<String> {
         encoder.encodeString(value)
     }
 
-    override fun deserialize(decoder: Decoder): String {
-        val string = decoder.decodeString()
-        return Ksoup
-            .parse(string)
-            .apply {
-                select(".invisible").forEach { it.remove() }
-            }.text()
-    }
+    override fun deserialize(decoder: Decoder): String = Ksoup.parse(decoder.decodeString()).visibleText()
+}
+
+private fun Element.visibleText(): String {
+    select(".invisible").forEach { it.remove() }
+    return text()
 }
 
 /** 想法正文、excerpt_title 是 HTML；已提取的摘要和普通标题不能再次解析。 */
-fun String.pinSummaryText(): String = if (isBlank()) "" else Ksoup.parse(this).text()
+fun String.pinSummaryText(): String = if (isBlank()) "" else Ksoup.parse(this).visibleText()
+
+/** 普通摘要可能内嵌链接；没有实际链接元素时，保留纯文本里的尖括号和实体原样。 */
+internal fun String.linkedExcerptText(): String {
+    if (!contains("<a", ignoreCase = true)) return this
+    val body = Ksoup.parseBodyFragment(this).body()
+    return if (body.selectFirst("a[href]") != null) body.visibleText() else this
+}
 
 /** 搜索字段只识别原文中的非嵌套 <em> 标记；实体解码出的尖括号仍是字面文本。 */
 fun String.decodeSearchText(onEmphasis: (Int, Int) -> Unit = { _, _ -> }): String {

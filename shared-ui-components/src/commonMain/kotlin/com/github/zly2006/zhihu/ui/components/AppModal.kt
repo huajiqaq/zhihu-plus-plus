@@ -46,11 +46,19 @@ fun AppWindowDialog(
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        Box(propagateMinConstraints = true) {
-            content()
-            WindowUserMessageLayer()
+        AppWindowMenuScope {
+            Box(propagateMinConstraints = true) {
+                content()
+                WindowUserMessageLayer()
+            }
         }
     }
+}
+
+/** 独立窗口不能沿用页面的根菜单宿主或跨窗口采样；子 Scaffold 可再登记自己的宿主。 */
+@Composable
+internal fun AppWindowMenuScope(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalAppMenuLayer provides AppMenuLayer.SeparateWindow) { AppTextContextMenuSkin(content) }
 }
 
 /** 无 Scaffold 时用窗口宿主接收焦点和返回事件。 */
@@ -89,7 +97,7 @@ internal fun AppModalContent(
     text: (@Composable () -> Unit)?,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)?,
-) {
+) = AppWindowMenuScope {
     val tokens = LocalAppSkinTokens.current
     Layout(
         content = {

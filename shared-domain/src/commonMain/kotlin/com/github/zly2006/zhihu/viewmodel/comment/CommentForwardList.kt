@@ -18,15 +18,20 @@
 package com.github.zly2006.zhihu.viewmodel.comment
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.github.zly2006.zhihu.account.ZhihuAccountClient
 import com.github.zly2006.zhihu.data.ZhihuJson
+import com.github.zly2006.zhihu.data.asApiEnvironment
 import com.github.zly2006.zhihu.i18n.DomainStrings
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.util.DisplayFailure
+import com.github.zly2006.zhihu.viewmodel.setCommentLiked
+import com.github.zly2006.zhihu.viewmodel.setPinLiked
+import com.github.zly2006.zhihu.viewmodel.zhihuFetchFailureMessage
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.request
@@ -136,6 +141,10 @@ data class CommentForward(
         val liked: Boolean? = null,
         val likeCount: Int? = null,
     ) {
+        /** 评论 ID 不取条目或 router 的 ID；缺失、零和非数字不能成为操作目标。 */
+        val commentId: String?
+            get() = id?.takeIf { it.isNotEmpty() && it.all { ch -> ch in '0'..'9' } && it.any { ch -> ch != '0' } }
+
         /** 转发预览的作者标签既可能是单个对象，也可能是数组。 */
         val authorLabels: List<String>
             get() = (authorTag as? JsonArray ?: listOfNotNull(authorTag)).mapNotNull {
@@ -149,8 +158,16 @@ data class CommentForward(
         )
     }
 
-    /** 回复始终归属于条目 ID，不能用详情 router 中的 ID 替代。 */
+    /** 回复和赞归属于转发想法的条目 ID，不能用详情 router 中的 ID 替代。 */
     val commentPin: Pin? get() = pinId(id)?.let { Pin(it) }
+
+    /** 缺少关系不等于未赞；未知关系只展示，不能猜测下一次写入动作。 */
+    val isLiked: Boolean?
+        get() = when (reaction?.relation?.vote?.lowercase()) {
+            "up" -> true
+            "neutral", "down" -> false
+            else -> null
+        }
 
     /** 仅已见证的想法链接可进入原生页；条目 ID 与导航目标彼此独立。 */
     val destination: Pin?
@@ -209,10 +226,13 @@ class CommentForwardList private constructor(
     private val contentType: String,
     private val contentToken: String,
 ) {
+    private val environment = account.asApiEnvironment()
     private val firstUrl = "https://api.zhihu.com$FORWARD_PATH?content_type=$contentType&content_token=$contentToken"
     private var nextUrl: String? by mutableStateOf(firstUrl)
     private val pages = Mutex()
     private val tabRequest = Mutex()
+    private var pageGeneration = 0
+    private var refreshFailed = false
     var tab by mutableStateOf<ForwardTab?>(null)
         private set
     private var tabFailure by mutableStateOf<(() -> String)?>(null)
@@ -224,13 +244,88 @@ class CommentForwardList private constructor(
         private set
     var isLoading by mutableStateOf(false)
         private set
+    var isRefreshing by mutableStateOf(false)
+        private set
     private var failure by mutableStateOf<(() -> String)?>(null)
     val errorMessage: String? get() = failure?.invoke()
     val isEnd: Boolean get() = nextUrl == null
 
+    private val pendingLikes = mutableStateMapOf<String, Unit>()
+
+    /** 只接受当前展示对象；请求中的同一目标、只读页和未知关系均不写入。 */
+    fun canToggleLike(forward: CommentForward, preview: CommentForward.Preview? = null, readOnly: Boolean): Boolean = account.accountStore.withSessionLock {
+        if (readOnly || !account.isCurrent || isRefreshing || items.none { it === forward }) return@withSessionLock false
+        val key = if (preview == null) {
+            val pin = forward.commentPin ?: return@withSessionLock false
+            if (forward.isLiked == null) return@withSessionLock false
+            "pin:${pin.id}"
+        } else {
+            val id = preview.commentId ?: return@withSessionLock false
+            if (preview.liked == null || forward.comments?.list?.none { it === preview } != false) return@withSessionLock false
+            "comment:$id"
+        }
+        key !in pendingLikes
+    }
+
+    /** 成功才回写 items；返回可展示的失败，取消和已失效的回执不当成业务失败。 */
+    suspend fun toggleLike(forward: CommentForward, preview: CommentForward.Preview? = null, readOnly: Boolean): String? {
+        currentCoroutineContext().ensureActive()
+        val key = if (preview == null) "pin:${forward.commentPin?.id}" else "comment:${preview.commentId}"
+        val generation = account.accountStore.withSessionLock {
+            if (!canToggleLike(forward, preview, readOnly)) return@withSessionLock null
+            pendingLikes[key] = Unit
+            pageGeneration
+        } ?: return null
+        val liked = !(if (preview == null) requireNotNull(forward.isLiked) else requireNotNull(preview.liked))
+        fun updatedCount(count: Int?): Int? = count?.let { (it.toLong() + if (liked) 1 else -1).coerceIn(0, Int.MAX_VALUE.toLong()).toInt() }
+        try {
+            val count = if (preview == null) {
+                environment.setPinLiked(requireNotNull(forward.commentPin), liked)
+            } else {
+                environment.setCommentLiked(requireNotNull(preview.commentId), liked)
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            account.accountStore.withSessionLock {
+                if (account.isCurrent && generation == pageGeneration) {
+                    items = items.map { row ->
+                        if (preview == null) {
+                            if (row.id != forward.id) return@map row
+                            row.copy(
+                                reaction = CommentForward.Reaction(
+                                    statistics = CommentForward.Reaction.Statistics(count ?: updatedCount(row.reaction?.statistics?.upVoteCount)),
+                                    relation = CommentForward.Reaction.Relation(if (liked) "up" else "neutral"),
+                                ),
+                            )
+                        } else {
+                            val comments = row.comments ?: return@map row
+                            val list = comments.list ?: return@map row
+                            if (list.none { it.commentId == preview.commentId }) return@map row
+                            row.copy(
+                                comments = comments.copy(
+                                    list = list.map { comment ->
+                                        if (comment.commentId == preview.commentId) comment.copy(liked = liked, likeCount = updatedCount(comment.likeCount)) else comment
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            return null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return if (account.isCurrent && generation == pageGeneration) zhihuFetchFailureMessage(error) else null
+        } finally {
+            account.accountStore.withSessionLock { pendingLikes.remove(key) }
+        }
+    }
+
     /** 普通面板只读计数；isShowTab=true 且 count=0 仍是有效的空转发页签。 */
     suspend fun loadTab(refresh: Boolean = false) = tabRequest.withLock {
         if (!account.isCurrent || (!refresh && (tab != null || tabFailure != null))) return@withLock
+        val generation = pageGeneration
         tabFailure = null
         try {
             val url = "https://api.zhihu.com/unify-consumption/forward/count?content_type=$contentType&content_token=$contentToken"
@@ -239,12 +334,15 @@ class CommentForwardList private constructor(
             require(result.count >= 0)
             if (tab != result) {
                 pages.withLock {
-                    if (account.isCurrent) {
-                        ids.clear()
-                        visited.clear()
-                        items = emptyList()
-                        nextUrl = firstUrl
-                        failure = null
+                    currentCoroutineContext().ensureActive()
+                    if (account.isCurrent && generation == pageGeneration) {
+                        if (items.isEmpty()) {
+                            ids.clear()
+                            visited.clear()
+                            nextUrl = firstUrl
+                            failure = null
+                            refreshFailed = false
+                        }
                         tab = result
                     }
                 }
@@ -252,34 +350,65 @@ class CommentForwardList private constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (account.isCurrent) {
-                tab = null
+            if (account.isCurrent && generation == pageGeneration) {
                 tabFailure = { (error as? DisplayFailure)?.message ?: DomainStrings.forwardUnreadable }
             }
         }
     }
 
-    suspend fun loadFirstPage() = pages.withLock {
-        if (tab?.isShowTab == true && items.isEmpty() && errorMessage == null) readPage()
+    suspend fun loadFirstPage() {
+        if (isLoading) return
+        val generation = pageGeneration
+        pages.withLock {
+            if (generation == pageGeneration && tab?.isShowTab == true && items.isEmpty() && errorMessage == null) readPage()
+        }
     }
 
     suspend fun loadMore() {
+        if (isLoading) return
+        val generation = pageGeneration
         val requested = nextUrl ?: return
-        pages.withLock { if (nextUrl == requested) readPage() }
+        pages.withLock { if (generation == pageGeneration && nextUrl == requested) readPage() }
+    }
+
+    /** 刷新成功才替换整页；已发出的续页即使迟到，也不能回写这一轮状态。 */
+    suspend fun refresh() {
+        currentCoroutineContext().ensureActive()
+        val generation = account.accountStore.withSessionLock {
+            if (isRefreshing || tab?.isShowTab != true || !account.isCurrent) return@withSessionLock null
+            isRefreshing = true
+            isLoading = true
+            failure = null
+            ++pageGeneration
+        } ?: return
+        try {
+            pages.withLock { readPage(refresh = true, generation = generation) }
+        } finally {
+            if (generation == pageGeneration) {
+                isLoading = false
+                isRefreshing = false
+            }
+        }
+    }
+
+    suspend fun retry() {
+        if (refreshFailed) refresh() else loadMore()
     }
 
     /** 空的非终页不能证明没有转发；在面板协程内续读到首条或终页，取消不算失败。 */
-    private suspend fun readPage() {
-        if (isEnd || tab?.isShowTab != true || !account.isCurrent) return
+    private suspend fun readPage(refresh: Boolean = false, generation: Int = pageGeneration) {
+        if ((!refresh && isEnd) || tab?.isShowTab != true || !account.isCurrent || generation != pageGeneration) return
+        var url = (if (refresh) firstUrl else nextUrl) ?: return
+        val pageIds = if (refresh) mutableSetOf<String>() else ids.toMutableSet()
+        val pageVisited = if (refresh) mutableSetOf<Map<String, List<String>>>() else visited.toMutableSet()
         isLoading = true
         failure = null
         try {
-            while (account.isCurrent) {
+            while (account.isCurrent && generation == pageGeneration) {
                 currentCoroutineContext().ensureActive()
-                val url = nextUrl ?: return
                 val json = fetch(url)
                 currentCoroutineContext().ensureActive()
-                if (!account.isCurrent) return
+                if (!account.isCurrent || generation != pageGeneration) return
                 val page = ZhihuJson.decodeJson<ForwardPage>(json)
                 require(page.data.all { it.id.isNotBlank() })
                 val next = page.paging.next.takeUnless { page.paging.isEnd }
@@ -303,21 +432,33 @@ class CommentForwardList private constructor(
                             query["delivered_count"]?.size == 1
                     if (!validPage) throw DisplayFailure { DomainStrings.forwardInvalidNext }
                     /** 游标是不透明的；参数换序不是前进，也不能从 delivered_count 推断数量关系。 */
-                    if (!visited.add(query)) throw DisplayFailure { DomainStrings.forwardStalled }
+                    if (!pageVisited.add(query)) throw DisplayFailure { DomainStrings.forwardStalled }
                 }
-                val added = page.data.filter { ids.add(it.id) }
-                nextUrl = next
-                if (added.isNotEmpty()) {
-                    items = items + added
+                val added = page.data.filter { pageIds.add(it.id) }
+                if (added.isNotEmpty() || next == null) {
+                    account.accountStore.withSessionLock {
+                        if (!account.isCurrent || generation != pageGeneration) return@withSessionLock
+                        ids.clear()
+                        ids.addAll(pageIds)
+                        visited.clear()
+                        visited.addAll(pageVisited)
+                        nextUrl = next
+                        items = if (refresh) added else items + added
+                        refreshFailed = false
+                    }
                     return
                 }
+                url = next
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (account.isCurrent) failure = { (error as? IllegalStateException)?.message ?: DomainStrings.forwardUnreadable }
+            if (account.isCurrent && generation == pageGeneration) {
+                refreshFailed = refresh
+                failure = { (error as? IllegalStateException)?.message ?: DomainStrings.forwardUnreadable }
+            }
         } finally {
-            isLoading = false
+            if (generation == pageGeneration) isLoading = false
         }
     }
 

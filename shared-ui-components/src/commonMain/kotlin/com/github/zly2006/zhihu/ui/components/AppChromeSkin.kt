@@ -55,6 +55,8 @@ internal expect class MiuixPageTitleBarScrollState {
     val nestedScrollConnection: NestedScrollConnection
 
     fun collapse()
+
+    fun expand()
 }
 
 @Composable
@@ -72,6 +74,8 @@ internal expect fun MiuixPageTitleBar(
     containerColor: Color,
     multilineTitle: Boolean,
     onTitleClick: (() -> Unit)?,
+    onExpandedTitleClick: (() -> Unit)?,
+    onTitleDoubleClick: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
 )
 
@@ -84,6 +88,7 @@ internal expect fun MiuixCompactTopBar(
     onBack: (() -> Unit)?,
     backTag: String?,
     containerColor: Color?,
+    onTitleDoubleClick: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
 )
 

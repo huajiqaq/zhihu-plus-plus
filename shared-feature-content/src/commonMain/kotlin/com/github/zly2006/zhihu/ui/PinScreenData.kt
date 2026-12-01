@@ -24,6 +24,8 @@ import com.github.zly2006.zhihu.account.ZhihuRequestProfile
 import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.LocalHistoryStorage
 import com.github.zly2006.zhihu.data.decodePinContentDetail
+import com.github.zly2006.zhihu.data.displayDraftTitle
+import com.github.zly2006.zhihu.data.pinSummaryText
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.util.raiseForStatus
@@ -34,9 +36,11 @@ import com.github.zly2006.zhihu.viewmodel.setAuthorFollowing
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 
@@ -139,7 +143,24 @@ internal class PinScreenData : ViewModel() {
             if (generation != detailLoadGeneration || environment.httpClient() !== client) {
                 throw CancellationException("加载已失效")
             }
-            LocalHistoryStorage().add(pin.copy(authorName = loadedPin.author.name))
+            val historyEntry = withContext(Dispatchers.Default) {
+                val text = loadedPin.content.filterIsInstance<DataHolder.Pin.ContentText>().firstOrNull()
+                val summary = text?.content?.pinSummaryText()?.takeIf(String::isNotBlank)
+                    ?: loadedPin.contentHtml.pinSummaryText().takeIf(String::isNotBlank)
+                    ?: loadedPin.excerptTitle.pinSummaryText().takeIf(String::isNotBlank)
+                    ?: loadedPin.content.filterIsInstance<DataHolder.Pin.ContentLinkCard>().firstNotNullOfOrNull { it.displayDraftTitle }
+                pin.copy(
+                    authorName = loadedPin.author.name,
+                    excerpt = listOfNotNull(text?.title, summary).filter(String::isNotBlank).distinct().joinToString("\n").take(600),
+                )
+            }
+            if (generation != detailLoadGeneration || environment.httpClient() !== client) {
+                throw CancellationException("加载已失效")
+            }
+            LocalHistoryStorage().add(historyEntry)
+            if (generation != detailLoadGeneration || environment.httpClient() !== client) {
+                throw CancellationException("加载已失效")
+            }
             environment.recordContentOpenEvent(destination = pin)
             currentCoroutineContext().ensureActive()
             if (generation != detailLoadGeneration || environment.httpClient() !== client) {

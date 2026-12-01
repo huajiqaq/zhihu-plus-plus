@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -153,6 +154,7 @@ actual fun PlatformTiqianMarkdown(
     lineHeightFromFontSize: Float,
     blockSpacingScale: Float,
     mathFontFamilyId: String?,
+    mathFont: CustomMathFontState,
     onLinkClick: (String) -> Unit,
     header: (@Composable () -> Unit)?,
     footer: (@Composable () -> Unit)?,
@@ -161,6 +163,7 @@ actual fun PlatformTiqianMarkdown(
     onCancelSegmentLike: ((SegmentCreationRange?) -> Unit)?,
     searchState: MarkdownSearchState?,
 ) {
+    if (MathFontStatus(mathFont)) return
     val compiled = remember(document, sourceMarkdown) {
         TiqianRenderDocumentCompiler().compile(document, sourceMarkdown)
     }
@@ -169,6 +172,7 @@ actual fun PlatformTiqianMarkdown(
         lineHeightFromFontSize = lineHeightFromFontSize,
         blockSpacingScale = blockSpacingScale,
         mathFontFamilyId = mathFontFamilyId,
+        mathFont = mathFont,
     )
     val inlineSlots = rememberZhihuInlineSlots(imageUrls, segmentCommentSnapshot)
     val imageProvider: MarkdownImageProvider = remember(imageUrls) {
@@ -312,8 +316,16 @@ private fun rememberZhihuMarkdownStyle(
     lineHeightFromFontSize: Float,
     blockSpacingScale: Float,
     mathFontFamilyId: String?,
-): MarkdownStyle =
-    rememberMarkdownStyle(
+    mathFont: CustomMathFontState,
+): MarkdownStyle {
+    val font = remember(mathFontFamilyId, mathFont) {
+        when (mathFont) {
+            is CustomMathFontState.Loaded -> MarkdownMathFont.LoadedOpenType(mathFont.bytes, FontFamily.Default)
+            CustomMathFontState.Default -> mathFontFamilyId?.let(MarkdownMathFont::Packaged) ?: MarkdownMathFont.LeteSansMath
+            else -> error("Custom math font is not ready")
+        }
+    }
+    return rememberMarkdownStyle(
         defaultStyle = MarkdownStyle()
             .let { base ->
                 base.copy(
@@ -326,13 +338,13 @@ private fun rememberZhihuMarkdownStyle(
             }.let { base ->
                 base.copy(
                     math = base.math.copy(
-                        font = mathFontFamilyId?.let(MarkdownMathFont::Packaged)
-                            ?: MarkdownMathFont.LeteSansMath,
+                        font = font,
                         displayScrollHostInset = 16.dp,
                     ),
                 )
             }.withBlockSpacingScale(blockSpacingScale),
     )
+}
 
 @Composable
 private fun ZhihuImageViewerActionButton(

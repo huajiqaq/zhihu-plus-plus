@@ -26,13 +26,16 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlinx.coroutines.test.runTest
 import kotlinx.io.files.Path
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 class LocalHistoryStorageTest {
     @Test
-    fun legacyArrayDeletionAndTwoWritersKeepLatestContent() {
+    fun legacyArrayDeletionAndTwoWritersKeepLatestContent() = runTest {
         val directory = Files.createTempDirectory("local-history-contract-")
         try {
             val file = directory.resolve("history.json")
@@ -42,14 +45,38 @@ class LocalHistoryStorageTest {
             val settings = MapSettingsStore()
             val writer = LocalHistoryStorage(Path(file.toString()), settings)
             val otherPage = LocalHistoryStorage(Path(file.toString()), settings)
-            assertContentEquals(arrayOf<NavDestination>(second, first), writer.history)
+            assertContentEquals(arrayOf<NavDestination>(second, first), writer.read())
+            assertContentEquals(arrayOf<NavDestination>(second, first), otherPage.read())
             writer.remove(setOf(first))
             otherPage.add(Question(3, "新问题"))
-            assertContentEquals(arrayOf<NavDestination>(Question(3, "新问题"), second), writer.history)
-            assertFalse(writer.history.any { it == first })
+            assertContentEquals(arrayOf<NavDestination>(Question(3, "新问题"), second), writer.read())
+            assertFalse(writer.read().any { it == first })
             writer.add(first.copy(title = "新标题", readingQueueSourceId = "do-not-persist"))
-            assertEquals("新标题", (otherPage.history.first() as Article).title)
-            assertEquals(null, (otherPage.history.first() as Article).readingQueueSourceId)
+            assertEquals("新标题", (otherPage.read().first() as Article).title)
+            assertEquals(null, (otherPage.read().first() as Article).readingQueueSourceId)
+            assertFalse(Files.readString(file).contains("do-not-persist"))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun corruptHistoryIsNotOverwrittenByReadOrMutation() = runTest {
+        val directory = Files.createTempDirectory("local-history-corrupt-")
+        try {
+            val file = directory.resolve("history.json")
+            val corrupt = "[{broken history"
+            Files.writeString(file, corrupt)
+            val storage = LocalHistoryStorage(Path(file.toString()), MapSettingsStore())
+            val destination = Question(3, "新问题")
+            assertFailsWith<SerializationException> { storage.read() }
+            assertEquals(corrupt, Files.readString(file))
+            assertFailsWith<SerializationException> { storage.add(destination) }
+            assertEquals(corrupt, Files.readString(file))
+            assertFailsWith<SerializationException> { storage.remove(setOf(destination)) }
+            assertEquals(corrupt, Files.readString(file))
+            assertFailsWith<SerializationException> { storage.clearAndSave() }
+            assertEquals(corrupt, Files.readString(file))
         } finally {
             directory.toFile().deleteRecursively()
         }

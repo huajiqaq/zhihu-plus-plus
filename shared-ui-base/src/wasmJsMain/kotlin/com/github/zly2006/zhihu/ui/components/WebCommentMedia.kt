@@ -36,6 +36,13 @@ import org.w3c.dom.Audio
 
 internal actual val commentDialogProperties = DialogProperties(usePlatformDefaultWidth = false)
 
+/** iPad 可报告 Macintosh UA；普通触屏笔记本使用精细主指针时仍保留桌面布局。 */
+internal actual fun prefersCommentComposerSheet(): Boolean = browserUsesMobileUserAgent() || browserUsesPrimaryTouch()
+
+private fun browserUsesPrimaryTouch(): Boolean = js(
+    """navigator.maxTouchPoints > 0 && window.matchMedia("(pointer: coarse)").matches""",
+)
+
 @Composable
 actual fun rememberVoiceCommentPlayer(): VoiceCommentPlayer {
     val messages = rememberUserMessageSink()

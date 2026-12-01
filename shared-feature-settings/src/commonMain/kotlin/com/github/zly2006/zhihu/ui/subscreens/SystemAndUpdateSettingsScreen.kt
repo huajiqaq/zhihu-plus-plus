@@ -98,7 +98,7 @@ fun SystemAndUpdateSettingsScreen(
     setting: String? = null,
 ) {
     val settings = rememberSettingsStore()
-    val browserSession = rememberZhihuAccountStore().usesBrowserSession
+    val browserPlatform = rememberZhihuAccountStore().isBrowserPlatform
     val updateState by rememberSystemUpdateState().collectAsState()
     val checkForUpdate = rememberSystemUpdateChecker()
     val skipUpdateVersion = rememberSystemUpdateVersionSkipper()
@@ -130,7 +130,7 @@ fun SystemAndUpdateSettingsScreen(
     DisposableEffect(githubToken) { onDispose(saveEditedToken) }
 
     val versionType = when {
-        browserSession -> SettingsStrings.webEdition
+        browserPlatform -> SettingsStrings.webEdition
         isJvm -> SettingsStrings.desktopEdition
         isNative -> SettingsStrings.platformEdition(platformName)
         isLiteVariant -> SettingsStrings.liteEdition
@@ -176,19 +176,19 @@ fun SystemAndUpdateSettingsScreen(
         SettingItemGroup(title = SettingsStrings.updateChannel) {
             SettingItemWithSwitch(
                 title = { Text(SettingsStrings.checkNightlyUpdates) },
-                description = { Text(if (browserSession) SettingsStrings.webUpdateChannel else SettingsStrings.checkNightlyUpdatesDescription) },
-                checked = !browserSession && checkNightlyUpdates,
-                enabled = !browserSession,
+                description = { Text(if (browserPlatform) SettingsStrings.webUpdateChannel else SettingsStrings.checkNightlyUpdatesDescription) },
+                checked = !browserPlatform && checkNightlyUpdates,
+                enabled = !browserPlatform,
                 onCheckedChange = { checkNightlyUpdates = it },
                 settingKey = "checkNightlyUpdates",
             )
             SettingItem(
                 title = { Text("GitHub Token") },
-                description = { Text(if (browserSession) SettingsStrings.browserNoGithubToken else SettingsStrings.githubTokenDescription) },
-                enabled = !browserSession,
+                description = { Text(if (browserPlatform) SettingsStrings.browserNoGithubToken else SettingsStrings.githubTokenDescription) },
+                enabled = !browserPlatform,
                 settingKey = "githubToken",
                 bottomAction = {
-                    if (!browserSession) {
+                    if (!browserPlatform) {
                         AppSecureTextField(
                             state = githubToken,
                             labelText = "GitHub Token",

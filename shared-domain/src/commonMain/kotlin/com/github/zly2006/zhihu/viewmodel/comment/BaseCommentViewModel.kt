@@ -24,13 +24,11 @@ import androidx.lifecycle.viewModelScope
 import com.github.zly2006.zhihu.account.CommentSender
 import com.github.zly2006.zhihu.data.CommentSortOrder
 import com.github.zly2006.zhihu.data.DataHolder
-import com.github.zly2006.zhihu.data.ZhihuJson
 import com.github.zly2006.zhihu.i18n.DomainStrings
 import com.github.zly2006.zhihu.navigation.CommentHolder
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.SegmentCommentHolder
 import com.github.zly2006.zhihu.util.DisplayFailure
-import com.github.zly2006.zhihu.util.json
 import com.github.zly2006.zhihu.util.signZhihuFetchRequest
 import com.github.zly2006.zhihu.viewmodel.CommentItem
 import com.github.zly2006.zhihu.viewmodel.ContentBlocklistEnvironment
@@ -38,7 +36,11 @@ import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 import com.github.zly2006.zhihu.viewmodel.PaginationViewModel
 import com.github.zly2006.zhihu.viewmodel.ZhihuApiEnvironment
 import com.github.zly2006.zhihu.viewmodel.comment.RootCommentViewModel.Companion.submitCommentUrl
+import com.github.zly2006.zhihu.viewmodel.confirmedSend
+import com.github.zly2006.zhihu.viewmodel.sendFailureText
+import com.github.zly2006.zhihu.viewmodel.setCommentLiked
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -55,6 +57,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+
+/** 评论协议的客户端能力，不改变请求使用的账号、认证方式或 UA。 */
+internal fun HttpRequestBuilder.applyCommentAppHeaders() {
+    headers["x-app-version"] = "11.12.0"
+    headers["x-app-za"] = "OS=Android&Release=15&VersionName=11.12.0&VersionCode=41208&Product=com.zhihu.android&DeviceType=AndroidPhone"
+}
 
 abstract class BaseCommentViewModel(
     val article: NavDestination,
@@ -184,43 +192,32 @@ abstract class BaseCommentViewModel(
                         if (hasVoice) {
                             header("User-Agent", "com.zhihu.android/Futureve/11.12.0 Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Mobile Safari/537.36")
                             header("x-api-version", "3.1.8")
-                            header("x-app-version", "11.12.0")
-                            header("x-app-za", "OS=Android&Release=15&VersionName=11.12.0&VersionCode=41208&Product=com.zhihu.android&DeviceType=AndroidPhone")
+                            applyCommentAppHeaders()
                         }
                         setBody(body)
                         signZhihuFetchRequest(cookies)
                     }
-                    if (response.status.isSuccess()) {
-                        acceptComment(response.json<DataHolder.Comment>(), client)
-                    } else {
-                        val status = response.status
-                        errorText = { DomainStrings.commentSendStatus(status) }
-                    }
+                    val comment = response.confirmedSend(DataHolder.Comment.serializer())
+                    if (owner?.isCurrent != false) acceptComment(comment, client)
                 }
                 if (sender == null) {
                     environment.withAuthenticatedClient(submit)
-                } else if (requireNotNull(owner).accountStore.usesBrowserSession) {
-                    val result = owner.accountStore.sendBrowserCommentAs(owner, sender, url, body)
-                    // 成功已由桥确认；即使解码或切回失败，也不得让用户再次提交同一评论。
-                    accepted = true
-                    acceptComment(ZhihuJson.decodeJson(result.comment), checkNotNull(viewer))
-                    if (!result.restored) throw DisplayFailure { DomainStrings.commentSentRestoreFailed }
                 } else {
-                    owner.accountStore.commentIdentities.sendAs(owner, sender, submit)
+                    requireNotNull(owner).accountStore.commentIdentities.sendAs(owner, sender, submit)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                errorText = {
-                    when {
-                        decoded -> DomainStrings.commentSentRestoreFailed
-                        accepted -> DomainStrings.commentSentAuthorMismatch
-                        else -> DomainStrings.commentSendError(error.message.orEmpty())
+                if (owner?.isCurrent != false) {
+                    errorText = when {
+                        decoded -> DomainStrings::commentSentRestoreFailed
+                        accepted -> DomainStrings::commentSentAuthorMismatch
+                        else -> sendFailureText(error)
                     }
                 }
             } finally {
                 try {
-                    if (accepted) onSuccess()
+                    if (accepted && owner?.isCurrent != false) onSuccess()
                 } finally {
                     onFinished()
                 }
@@ -242,19 +239,8 @@ abstract class BaseCommentViewModel(
         val newLikeState = !commentData.liked
         viewModelScope.launch {
             try {
-                val likeUrl = "https://www.zhihu.com/api/v4/comments/$commentId/like"
-                val response = if (newLikeState) {
-                    environment.post(likeUrl)
-                } else {
-                    environment.delete(likeUrl)
-                }
-
-                if (response.status.isSuccess()) {
-                    onSuccess()
-                } else {
-                    val status = response.status
-                    errorText = { DomainStrings.operationFailed(status) }
-                }
+                environment.setCommentLiked(commentId, newLikeState)
+                onSuccess()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

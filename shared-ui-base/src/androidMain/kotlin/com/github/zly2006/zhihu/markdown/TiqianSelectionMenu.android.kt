@@ -33,8 +33,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.github.zly2006.zhihu.ui.components.AppContextMenuPopup
 import com.github.zly2006.zhihu.ui.components.SegmentCreationRange
 import com.github.zly2006.zhihu.ui.components.SegmentSelectionMenu
 import com.github.zly2006.zhihu.ui.components.SegmentToolbarPositionProvider
@@ -106,7 +106,7 @@ private fun SelectionMenuPopup(
 ) {
     val selected = selectionState.selectedText?.text.orEmpty()
     val range = selectionRange()
-    Popup(
+    AppContextMenuPopup(
         popupPositionProvider = remember(windowBounds) { SegmentToolbarPositionProvider(windowBounds) },
         onDismissRequest = onClose,
         properties = PopupProperties(focusable = false),

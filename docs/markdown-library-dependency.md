@@ -2,9 +2,9 @@
 
 各库的 Maven 坐标与直接请求版本见[版本目录](../gradle/libs.versions.toml)。提椠的源码来源、固定提交及补丁见[源码锁文件](../gradle/upstream-sources.lock.json)。
 
-- HRM Markdown：官方 Maven 的 `io.github.huarangmeng:markdown-parser`、`markdown-renderer`，包名 `com.hrm.markdown.*`；编译和打包均不替换为本地源码项目。
-- HRM LaTeX：`io.github.huarangmeng:latex-parser`、`latex-renderer`，包名 `com.hrm.latex.*`。公式使用 `LatexConfig` 默认的随库 KaTeX 字体，不另下载或覆盖同一字体；提椠数学字体独立配置。
-- 提椠：`org.tiqian:markdown-compose` 及配套数学字体，用于 Android Full/Lite 和 JVM。Android 两版共用渲染与选择菜单；Native 使用 HRM，不提供提椠渲染。
+- HRM Markdown：官方 Maven 的 `io.github.huarangmeng:markdown-parser`、`markdown-renderer`，包名 `com.hrm.markdown.*`；编译和打包均不替换为本地源码项目。图片通过 `MarkdownRenderKeys.Image` 注册应用渲染器，与视频指令插件同时保留；页头、页尾和选区工具栏使用 `MarkdownComponents`。
+- HRM LaTeX：`io.github.huarangmeng:latex-parser`、`latex-renderer`，包名 `com.hrm.latex.*`。默认公式使用 `LatexConfig` 的随库 KaTeX 字体，不另下载或覆盖同一字体。Android/JVM 选择自定义数学字体时，通过 `MarkdownDirectivePlugin` 在 `MarkdownRenderKeys.Math` 注册提椠 OpenType MATH 测量与绘制，正文仍由 HRM 渲染；`MarkdownMeasuredContent` 的尺寸、行内基线和绘制复用同一公式结果。
+- 提椠：`org.tiqian:markdown-compose` 及配套数学字体，用于 Android Full/Lite 和 JVM。Android 两版共用渲染与选择菜单；Native 使用 HRM，不提供提椠渲染。默认数学字体保持 Lete/STIX 选择，自定义导入与 HRM 共用；字体切换替换不可变字节快照并使对应布局缓存失效。
 
 不提交库源码副本或生成产物；必要的提椠缺口按 [上游补丁维护](upstream-dependency-patches.md) 处理。目标变体的最终传递依赖以 `dependencyInsight` 为准，确认 HRM 来自官方发布模块；打包补丁记录不代替 Maven 解析结果。
 

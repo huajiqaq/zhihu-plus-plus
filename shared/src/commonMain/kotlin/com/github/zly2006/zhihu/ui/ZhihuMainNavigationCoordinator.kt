@@ -24,12 +24,11 @@ import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
 import com.github.zly2006.zhihu.navigation.CollectionContent
 import com.github.zly2006.zhihu.navigation.CommentHolder
-import com.github.zly2006.zhihu.navigation.History
+import com.github.zly2006.zhihu.navigation.HistoryRoute
 import com.github.zly2006.zhihu.navigation.Home
 import com.github.zly2006.zhihu.navigation.MainTabs
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.Notification
-import com.github.zly2006.zhihu.navigation.OnlineHistoryRoute
 import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.navigation.Video
@@ -56,10 +55,11 @@ class ZhihuMainNavigationCoordinator(
         }
         CommentNavigationHandoff.clearCommentUnless(route)
         val host = mainHost()
-        val openFrom = (if (host.top == MainTabs) tabs().currentDestination.openFrom else null)
+        val mainTop = host.top
+        val openFrom = (if (mainTop == MainTabs) tabs().currentDestination.openFrom else null)
             ?: ContentOpenEventSupport.inferOpenFrom(
-                if (targetHost != host && host.top == OnlineHistoryRoute && currentContentOpenSource(targetHost) == null) {
-                    OnlineHistoryRoute
+                if (targetHost != host && mainTop == HistoryRoute() && currentContentOpenSource(targetHost) == null) {
+                    mainTop
                 } else {
                     currentContentOpenSource(targetHost)
                 },
@@ -95,7 +95,7 @@ class ZhihuMainNavigationCoordinator(
 
     /** 内容打开来源取触发导航的返回栈，避免误用主栈页面。 */
     private fun currentContentOpenSource(host: AppNavHost): NavDestination? = when (val top = host.top) {
-        is Article, is Question, is Pin, is CollectionContent, History, OnlineHistoryRoute, Notification -> top
+        is Article, is Question, is Pin, is CollectionContent, is HistoryRoute, Notification -> top
         else -> null
     }
 }

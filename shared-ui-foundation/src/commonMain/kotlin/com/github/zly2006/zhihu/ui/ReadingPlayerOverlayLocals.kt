@@ -17,7 +17,31 @@
 
 package com.github.zly2006.zhihu.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.github.zly2006.zhihu.navigation.LocalAppNavEntry
 
 val LocalReadingPlayerOverlayPadding = staticCompositionLocalOf { 0.dp }
+
+val LocalReadingPlayerBottomBarHeightReaders = staticCompositionLocalOf<MutableMap<String, () -> Dp>?> { null }
+
+/** 按访问实例提供实测底栏高度的读取，不复制随滚动变化的布局状态。 */
+@Composable
+fun ReadingPlayerBottomBarHeightEffect(height: () -> Dp) {
+    val readers = LocalReadingPlayerBottomBarHeightReaders.current ?: return
+    val entryId = LocalAppNavEntry.current?.id ?: return
+    val currentHeight by rememberUpdatedState(height)
+    val reader = remember { { currentHeight() } }
+    DisposableEffect(readers, entryId) {
+        readers[entryId] = reader
+        onDispose {
+            if (readers[entryId] === reader) readers.remove(entryId)
+        }
+    }
+}

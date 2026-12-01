@@ -33,24 +33,6 @@
         }
         state = value;
         window.dispatchEvent(new CustomEvent('zhihu-app-cache-changed', {detail: snapshot()}));
-        const detail = document.getElementById('boot-detail');
-        if (!detail) return;
-        const chinese = /^zh(?:-|$)/i.test(document.documentElement.lang);
-        const text = mode === 'debug'
-            ? (chinese ? '本地调试版每次访问都从网络重新加载，不保存应用下载缓存；运行仍需要内存。' : 'Local debug builds reload from the network without persistent app downloads; running still requires memory.')
-            : (chinese ? '下载占用浏览器本地存储，运行还需要内存。应用资源复用至发布新版本；编解码器和 NLP 运行库按需缓存，模型另行管理。可在设置删除下载。' :
-                'Downloads use browser storage; running also requires memory. App files are reused until a newer version is published. Codecs and NLP runtimes load on demand; models are separate. Delete downloads in Settings.');
-        const coreBytes = state.coreBytes || (['downloading', 'verifying'].includes(state.phase) ? state.totalBytes : 0);
-        const size = mode === 'production' && coreBytes > 0 ? ' ' + (chinese ? '核心资源大小：' : 'Core download size: ') + (coreBytes / 1048576).toFixed(1) + ' MiB.' : '';
-        let progress = '';
-        if (state.totalBytes && ['downloading', 'verifying'].includes(state.phase)) {
-            progress = ' ' + (chinese ? '正在下载并校验 ' : 'Downloading and verifying ') +
-                (state.downloadedBytes / 1048576).toFixed(1) + ' / ' + (state.totalBytes / 1048576).toFixed(1) + ' MiB';
-        }
-        const warning = state.error?.code === 'worker-update-pending'
-            ? (chinese ? ' 缓存组件待生效，请关闭本站旧标签后重开；本次只能从网络加载。' : ' The cache component is waiting to activate. Close the older tabs for this site and reopen it; this visit must load from the network.')
-            : state.phase === 'unavailable' ? (chinese ? ' 当前浏览器无法保存应用缓存，将直接从网络加载。' : ' App caching is unavailable in this browser; loading directly from the network.') : '';
-        detail.textContent = text + size + progress + warning;
     };
     const unavailable = (code = 'unavailable') => update({...state, available: false, phase: 'unavailable', error: {code, message: code}}, true);
     const request = (action, extras = {}, timeout) => new Promise((resolve, reject) => {

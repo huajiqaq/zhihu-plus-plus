@@ -45,6 +45,8 @@ import com.github.zly2006.zhihu.i18n.AppLanguage
 import com.github.zly2006.zhihu.i18n.AppLocale
 import com.github.zly2006.zhihu.i18n.SettingsSearchStrings
 import com.github.zly2006.zhihu.i18n.SettingsStrings
+import com.github.zly2006.zhihu.markdown.SELECTED_MATH_FONT_KEY
+import com.github.zly2006.zhihu.markdown.isCustomMathFontSupported
 import com.github.zly2006.zhihu.markdown.isTiqianMarkdownRendererAvailable
 import com.github.zly2006.zhihu.navigation.Account
 import com.github.zly2006.zhihu.navigation.LocalNavigator
@@ -264,7 +266,6 @@ private fun buildSettingsSearchEntries(sharedMainNavigationBarAvailable: Boolean
     add(SettingsSearchEntry("appearance.fontScale", SettingsStrings.fontSize, SettingsSearchSection.Reading, SettingsStrings.searchFontSizeDescription, Account.ReadingSettings(setting = "fontScale"), searchAliases(SettingsSearchStrings::appearanceFontScale)))
     add(SettingsSearchEntry("appearance.feedCardStyle", SettingsStrings.feedCardStyle, SettingsSearchSection.Appearance, SettingsStrings.searchFeedStyleDescription, Account.AppearanceSettings(setting = FEED_CARD_STYLE_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::appearanceFeedCardStyle)))
     add(SettingsSearchEntry("appearance.showFeedThumbnail", SettingsStrings.showFeedThumbnails, SettingsSearchSection.Feed, SettingsStrings.searchFeedThumbnailsDescription, Account.FeedSettings(setting = "showFeedThumbnail"), searchAliases(SettingsSearchStrings::appearanceShowFeedThumbnail)))
-    add(SettingsSearchEntry("appearance.showRefreshFab", SettingsStrings.showRefreshButton, SettingsSearchSection.Feed, SettingsStrings.showRefreshButtonDescription, Account.FeedSettings(setting = "showRefreshFab"), searchAliases(SettingsSearchStrings::appearanceShowRefreshFab)))
     if (isLegacyWebViewSupported) {
         add(
             SettingsSearchEntry(
@@ -318,6 +319,9 @@ private fun buildSettingsSearchEntries(sharedMainNavigationBarAvailable: Boolean
     if (isTiqianMarkdownRendererAvailable) {
         add(SettingsSearchEntry("reading.tiqianMarkdown", SettingsStrings.tiqianRenderer, SettingsSearchSection.Reading, SettingsStrings.searchTiqianDescription, Account.ReadingSettings(setting = TIQIAN_MARKDOWN_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::readingTiqianMarkdown)))
         add(SettingsSearchEntry("reading.tiqianMathFont", SettingsStrings.sansMathFont, SettingsSearchSection.Reading, SettingsStrings.searchMathFontDescription, Account.ReadingSettings(setting = TIQIAN_MATH_FONT_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::readingTiqianMathFont), requiresTiqianMarkdown))
+    }
+    if (isCustomMathFontSupported) {
+        add(SettingsSearchEntry("reading.mathFont", SettingsStrings.mathFont, SettingsSearchSection.Reading, SettingsStrings.mathFontDescription, Account.ReadingSettings(setting = SELECTED_MATH_FONT_KEY), searchAliases(SettingsSearchStrings::readingMathFont)))
     }
     if (isReadingPlayerSupported) {
         add(SettingsSearchEntry("playback.preview", SettingsStrings.readingTemplate, SettingsSearchSection.Playback, SettingsStrings.searchReadingPreviewDescription, Account.ReadingPlaybackSettings(setting = READING_PLAYBACK_TEMPLATE_PREVIEW_KEY), searchAliases(SettingsSearchStrings::playbackPreview)))
@@ -407,7 +411,6 @@ private fun buildSettingsSearchEntries(sharedMainNavigationBarAvailable: Boolean
     add(SettingsSearchEntry("appearance.customColor", SettingsStrings.customThemeColor, SettingsSearchSection.Appearance, SettingsStrings.searchCustomColorDescription, Account.AppearanceSettings(setting = APPEARANCE_SETTINGS_CUSTOM_COLOR_KEY), searchAliases(SettingsSearchStrings::appearanceCustomColor), requiresCustomColor))
     add(SettingsSearchEntry("appearance.backgroundColor", SettingsStrings.customBackgroundColor, SettingsSearchSection.Appearance, SettingsStrings.searchBackgroundColorDescription, Account.AppearanceSettings(setting = APPEARANCE_SETTINGS_BACKGROUND_COLOR_KEY), searchAliases(SettingsSearchStrings::appearanceBackgroundColor)))
     add(SettingsSearchEntry("appearance.browserToolbarColor", SettingsStrings.openBrowserThemeColor, SettingsSearchSection.Appearance, SettingsStrings.searchBrowserColorDescription, Account.AppearanceSettings(setting = APPEARANCE_SETTINGS_BROWSER_COLOR_KEY), searchAliases(SettingsSearchStrings::appearanceBrowserToolbarColor)))
-    add(SettingsSearchEntry("appearance.showCreateFab", SettingsStrings.showCreateButton, SettingsSearchSection.Appearance, SettingsStrings.showCreateButtonDescription, Account.AppearanceSettings(setting = "showCreateFab"), searchAliases(SettingsSearchStrings::appearanceShowCreateFab)))
     add(SettingsSearchEntry("appearance.fabOpacity", SettingsStrings.floatingButtonOpacity, SettingsSearchSection.Appearance, SettingsStrings.searchFloatingOpacityDescription, Account.AppearanceSettings(setting = PREF_FAB_OPACITY), searchAliases(SettingsSearchStrings::appearanceFabOpacity)))
     add(SettingsSearchEntry("navigation.startDestination", SettingsStrings.startupPage, SettingsSearchSection.Navigation, SettingsStrings.searchStartupPageDescription, Account.NavigationSettings(setting = START_DESTINATION_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::navigationStartDestination)))
     add(SettingsSearchEntry("navigation.tapScrollToTop", SettingsStrings.bottomBarTapToTop, SettingsSearchSection.Navigation, SettingsStrings.searchTapToTopDescription, Account.NavigationSettings(setting = "bottomBarTapScrollToTop"), searchAliases(SettingsSearchStrings::navigationTapScrollToTop)))
@@ -520,14 +523,19 @@ fun SettingsSearchScreen() {
                         state = queryState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space8)
+                            .padding(
+                                start = AppDimens.PageHorizontalPadding,
+                                top = if (settingSkinIsMiuix()) AppDimens.Space16 else AppDimens.Space8,
+                                end = AppDimens.PageHorizontalPadding,
+                                bottom = AppDimens.Space8,
+                            )
                             .testTag(SETTINGS_SEARCH_INPUT_TAG),
                         placeholder = SettingsStrings.searchSettingsPlaceholder,
                         leadingIcon = {
                             AppIcon(
                                 Icons.Default.Search,
                                 contentDescription = null,
-                                modifier = if (settingSkinIsMiuix()) Modifier else Modifier.width(AppDimens.SearchBarHeightM3e).wrapContentSize(),
+                                modifier = if (settingSkinIsMiuix()) Modifier.padding(start = AppDimens.Space16) else Modifier.width(AppDimens.SearchBarHeightM3e).wrapContentSize(),
                             )
                         },
                     )

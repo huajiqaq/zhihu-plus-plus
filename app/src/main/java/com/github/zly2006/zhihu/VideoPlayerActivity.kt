@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.github.zly2006.zhihu.platform.androidSettingsStore
+import com.github.zly2006.zhihu.theme.ZhihuTheme
+import com.github.zly2006.zhihu.ui.components.AppOverlayHost
 import com.github.zly2006.zhihu.util.enableEdgeToEdgeCompat
 
 class VideoPlayerActivity : ComponentActivity() {
@@ -70,52 +72,56 @@ class VideoPlayerActivity : ComponentActivity() {
 
         enableEdgeToEdgeCompat()
         setContent {
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val isFastForwardingState = remember { mutableStateOf(false) }
+            ZhihuTheme {
+                AppOverlayHost {
+                    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    val isFastForwardingState = remember { mutableStateOf(false) }
 
-            LaunchedEffect(isLandscape) {
-                val ctrl = WindowInsetsControllerCompat(window, window.decorView)
-                if (isLandscape) {
-                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
-                    ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                } else {
-                    ctrl.show(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                VideoPlayerView(
-                    videoUrl = videoUrl,
-                    savedPosition = savedPosition,
-                    isFastForwardingState = isFastForwardingState,
-                    isLandscape = isLandscape,
-                    onBack = { finish() },
-                    onPlayerReady = { p -> player = p },
-                )
-
-                AnimatedVisibility(
-                    visible = isFastForwardingState.value,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(300)),
-                    modifier = Modifier.align(Alignment.TopCenter),
-                ) {
-                    Surface(
-                        modifier = Modifier.padding(top = 56.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.Black.copy(alpha = 0.35f),
-                    ) {
-                        Text(
-                            "2x",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
+                    LaunchedEffect(isLandscape) {
+                        val ctrl = WindowInsetsControllerCompat(window, window.decorView)
+                        if (isLandscape) {
+                            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        } else {
+                            ctrl.show(WindowInsetsCompat.Type.systemBars())
+                        }
                     }
+
+                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                        VideoPlayerView(
+                            videoUrl = videoUrl,
+                            savedPosition = savedPosition,
+                            isFastForwardingState = isFastForwardingState,
+                            isLandscape = isLandscape,
+                            onBack = { finish() },
+                            onPlayerReady = { p -> player = p },
+                        )
+
+                        AnimatedVisibility(
+                            visible = isFastForwardingState.value,
+                            enter = fadeIn(tween(150)),
+                            exit = fadeOut(tween(300)),
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        ) {
+                            Surface(
+                                modifier = Modifier.padding(top = 56.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.Black.copy(alpha = 0.35f),
+                            ) {
+                                Text(
+                                    "2x",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    DisposableEffect(Unit) { onDispose { saveCurrentProgress() } }
                 }
             }
-
-            DisposableEffect(Unit) { onDispose { saveCurrentProgress() } }
         }
     }
 

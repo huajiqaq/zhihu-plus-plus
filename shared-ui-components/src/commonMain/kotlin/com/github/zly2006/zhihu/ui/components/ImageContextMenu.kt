@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
 /** 图片操作菜单只接收当前窗口的像素坐标；无指针位置时靠近图片可见边界的中心。 */
@@ -52,6 +53,18 @@ fun AppImageContextMenu(
     val spacingPx = with(LocalDensity.current) { AppDimens.Space8.roundToPx() }
     val positionProvider = remember(windowPressPoint, windowImageBounds, spacingPx) {
         ImageContextMenuPositionProvider(windowPressPoint, windowImageBounds, spacingPx, spacingPx)
+    }
+    if (settingSkinIsMiuix()) {
+        if (expanded) {
+            AppContextMenuPopup(
+                popupPositionProvider = positionProvider,
+                onDismissRequest = onDismissRequest,
+                properties = PopupProperties(focusable = true),
+            ) {
+                AppDropdownMenuContent(modifier = modifier.testTag("image_context_menu"), content = content)
+            }
+        }
+        return
     }
     DropdownMenuPopup(
         expanded = expanded,

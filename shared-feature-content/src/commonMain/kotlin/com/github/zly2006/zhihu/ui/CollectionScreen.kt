@@ -60,6 +60,7 @@ import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
+import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.CreateCollectionDialog
@@ -143,97 +144,112 @@ fun CollectionScreen(
             )
         },
     ) { innerPadding ->
-        PaginatedList(
-            items = collections,
-            onLoadMore = {
-                if (!useTestCollections) {
-                    viewModel.loadMore(environment)
-                }
-            },
-            isEnd = { useTestCollections || viewModel.isEnd },
-            isLoading = { !useTestCollections && viewModel.isLoading },
-            loadError = { viewModel.errorMessage.takeUnless { useTestCollections } },
-            onRetry = { if (!useTestCollections) viewModel.loadMore(environment) },
-            listState = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .pageTurnViewportWithGuide(pageTurnTarget)
-                .testTag(COLLECTION_SCREEN_LIST_TAG),
-            footer = ProgressIndicatorFooter,
-        ) { collection ->
-            FeedItemSurface(
-                modifier = Modifier.testTag("collection_screen_item_${collection.id}"),
-                onClick = { navigator.onNavigate(CollectionContent(collection.id)) },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+        @Composable
+        fun CollectionsList(listPadding: PaddingValues) {
+            PaginatedList(
+                items = collections,
+                contentPadding = listPadding,
+                onLoadMore = {
+                    if (!useTestCollections) {
+                        viewModel.loadMore(environment)
+                    }
+                },
+                isEnd = { useTestCollections || viewModel.isEnd },
+                isLoading = { !useTestCollections && viewModel.isLoading },
+                loadError = { viewModel.errorMessage.takeUnless { useTestCollections } },
+                onRetry = { if (!useTestCollections) viewModel.retry(environment) },
+                listState = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pageTurnViewportWithGuide(pageTurnTarget)
+                    .testTag(COLLECTION_SCREEN_LIST_TAG),
+                footer = ProgressIndicatorFooter,
+            ) { collection ->
+                FeedItemSurface(
+                    modifier = Modifier.testTag("collection_screen_item_${collection.id}"),
+                    onClick = { navigator.onNavigate(CollectionContent(collection.id)) },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (settingSkinIsMiuix()) {
-                                    LocalAppSkinTokens.current.primary.copy(alpha = 0.12f)
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppIcon(
-                            Icons.Filled.Bookmarks,
-                            contentDescription = null,
-                            tint = if (settingSkinIsMiuix()) {
-                                LocalAppSkinTokens.current.primary
-                            } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            },
-                        )
-                    }
-                    Spacer(modifier = Modifier.size(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = collection.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (collection.description.isNotBlank()) {
-                            Text(
-                                text = collection.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                        Text(
-                            text = ContentStrings.collectionVisibilityCount(collection.itemCount, if (collection.isPublic) ContentStrings.public else ContentStrings.private),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    if (!collection.isDefault) {
-                        AppIconButton(
-                            onClick = {
-                                viewModel.clearMutationErrors()
-                                collectionPendingDeletion = collection
-                            },
-                            enabled = !viewModel.isCreatingCollection && viewModel.deletingCollectionId == null,
-                            modifier = Modifier.testTag("collection_screen_delete_button_${collection.id}"),
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (settingSkinIsMiuix()) {
+                                        LocalAppSkinTokens.current.primary.copy(alpha = 0.12f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
                             AppIcon(
-                                Icons.Filled.Delete,
-                                contentDescription = ContentStrings.deleteCollectionNamed(collection.title),
-                                tint = MaterialTheme.colorScheme.error,
+                                Icons.Filled.Bookmarks,
+                                contentDescription = null,
+                                tint = if (settingSkinIsMiuix()) {
+                                    LocalAppSkinTokens.current.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
                             )
+                        }
+                        Spacer(modifier = Modifier.size(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = collection.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (collection.description.isNotBlank()) {
+                                Text(
+                                    text = collection.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            Text(
+                                text = ContentStrings.collectionVisibilityCount(collection.itemCount, if (collection.isPublic) ContentStrings.public else ContentStrings.private),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        if (!collection.isDefault) {
+                            AppIconButton(
+                                onClick = {
+                                    viewModel.clearMutationErrors()
+                                    collectionPendingDeletion = collection
+                                },
+                                enabled = !viewModel.isCreatingCollection && viewModel.deletingCollectionId == null,
+                                modifier = Modifier.testTag("collection_screen_delete_button_${collection.id}"),
+                            ) {
+                                AppIcon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = ContentStrings.deleteCollectionNamed(collection.title),
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+        if (useTestCollections) {
+            Box(Modifier.fillMaxSize().padding(innerPadding)) { CollectionsList(PaddingValues(0.dp)) }
+        } else {
+            AppPullToRefreshBox(
+                isRefreshing = viewModel.isRefreshingPage,
+                refreshEnabled = isActive && !viewModel.isLoading && !viewModel.isCreatingCollection && viewModel.deletingCollectionId == null,
+                onRefresh = { viewModel.refresh(environment) },
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                contentPadding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+                scrollState = listState,
+            ) { listPadding -> CollectionsList(listPadding) }
         }
     }
 

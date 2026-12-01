@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,7 +57,7 @@ import com.github.zly2006.zhihu.ui.subscreens.TIQIAN_MARKDOWN_PREFERENCE_KEY
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WriteContentPreviewSheet(
-    sheetState: SheetState,
+    sheetState: AppBottomSheetState,
     useWebView: Boolean,
     isLoading: Boolean,
     html: String?,

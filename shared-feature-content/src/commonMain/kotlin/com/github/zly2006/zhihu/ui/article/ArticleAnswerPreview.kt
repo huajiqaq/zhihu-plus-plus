@@ -125,7 +125,7 @@ internal fun CachedAnswerPreview(cached: CachedAnswerContent, previous: Boolean 
                             text = cached.authorBio,
                             color = tokens.onSurfaceVariantSummary,
                             style = tokens.footnote2,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

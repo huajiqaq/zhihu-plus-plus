@@ -23,19 +23,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +53,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -74,170 +74,96 @@ private val QUESTION_DETAIL_COLLAPSED_MAX_HEIGHT: Dp = 180.dp
 private val QUESTION_DETAIL_MASK_HEIGHT: Dp = 64.dp
 
 @Composable
-internal fun QuestionAnimatedBodyHeader(
+internal fun QuestionDescription(
     questionId: Long,
     questionContent: String,
     questionContentPlainText: String,
-    topics: List<DataHolder.Topic>,
-    onTopicClick: (DataHolder.Topic) -> Unit,
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit,
-    answerCount: Int,
-    currentSort: String,
-    onSortChange: (String) -> Unit,
 ) {
-    val allowDetailCollapse =
-        questionContentPlainText.length >= QUESTION_DETAIL_COLLAPSE_THRESHOLD || questionContent.contains("<img")
-    val density = LocalDensity.current
-    val sectionSpacingPx = with(density) { 16.dp.roundToPx() }
-    val collapsedViewportHeightPx = with(density) { QUESTION_DETAIL_COLLAPSED_MAX_HEIGHT.roundToPx() }
+    if (questionContent.isEmpty()) return
+    if (questionContentPlainText.length < QUESTION_DETAIL_COLLAPSE_THRESHOLD && !questionContent.contains("<img")) {
+        Box(Modifier.fillMaxWidth().testTag(QUESTION_DETAIL_CONTENT_TAG)) {
+            QuestionDetailContent(questionId = questionId, html = questionContent)
+        }
+        return
+    }
+
+    val collapsedViewportHeightPx = with(LocalDensity.current) { QUESTION_DETAIL_COLLAPSED_MAX_HEIGHT.roundToPx() }
     var fullViewportHeightPx by remember(questionId) { mutableIntStateOf(0) }
     var animationInitialized by remember(questionId) { mutableStateOf(false) }
     val animatedViewportHeightPx = remember(questionId) { Animatable(collapsedViewportHeightPx.toFloat()) }
     val animationSpec = remember { tween<Float>(durationMillis = 420, easing = FastOutSlowInEasing) }
+    val collapsedTargetPx = minOf(collapsedViewportHeightPx, fullViewportHeightPx).toFloat()
 
-    LaunchedEffect(questionId) {
-        animationInitialized = false
-        animatedViewportHeightPx.snapTo(collapsedViewportHeightPx.toFloat())
-    }
-    LaunchedEffect(isExpanded, fullViewportHeightPx, collapsedViewportHeightPx) {
-        if (!allowDetailCollapse || fullViewportHeightPx <= 0) return@LaunchedEffect
-        val collapsedTarget = collapsedViewportHeightPx.coerceAtMost(fullViewportHeightPx).toFloat()
-        val targetHeight = if (isExpanded) fullViewportHeightPx.toFloat() else collapsedTarget
+    LaunchedEffect(questionId, isExpanded, fullViewportHeightPx, collapsedViewportHeightPx) {
+        if (fullViewportHeightPx <= 0) return@LaunchedEffect
+        val targetHeight = if (isExpanded) fullViewportHeightPx.toFloat() else collapsedTargetPx
         if (!animationInitialized) {
             animationInitialized = true
             animatedViewportHeightPx.snapTo(targetHeight)
-            return@LaunchedEffect
+        } else if (animatedViewportHeightPx.value != targetHeight) {
+            animatedViewportHeightPx.animateTo(targetValue = targetHeight, animationSpec = animationSpec)
         }
-        if ((animatedViewportHeightPx.value - targetHeight).let { if (it < 0f) -it else it } < 0.5f) {
-            return@LaunchedEffect
-        }
-        animatedViewportHeightPx.animateTo(targetValue = targetHeight, animationSpec = animationSpec)
     }
 
-    val collapsedTargetPx = collapsedViewportHeightPx.coerceAtMost(fullViewportHeightPx).toFloat()
-    val expandedRangePx = (fullViewportHeightPx.toFloat() - collapsedTargetPx).coerceAtLeast(1f)
-    val expandProgress =
-        if (!allowDetailCollapse || fullViewportHeightPx <= 0 || fullViewportHeightPx <= collapsedViewportHeightPx) {
-            1f
-        } else {
-            ((animatedViewportHeightPx.value - collapsedTargetPx) / expandedRangePx).coerceIn(0f, 1f)
-        }
-    val viewportHeightPx =
-        if (allowDetailCollapse) {
-            animatedViewportHeightPx.value.roundToInt()
-        } else {
-            fullViewportHeightPx
-        }
+    val expandProgress = if (fullViewportHeightPx <= collapsedViewportHeightPx) {
+        1f
+    } else {
+        ((animatedViewportHeightPx.value - collapsedTargetPx) / (fullViewportHeightPx - collapsedTargetPx)).coerceIn(0f, 1f)
+    }
+    QuestionDetailAnimatedViewport(
+        questionId = questionId,
+        questionContent = questionContent,
+        viewportHeightPx = animatedViewportHeightPx.value.roundToInt(),
+        isExpanded = isExpanded,
+        overlayAlpha = 1f - expandProgress,
+        onToggleExpanded = onToggleExpanded,
+        onMeasuredFullHeight = { fullViewportHeightPx = it },
+    )
+}
 
-    SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { constraints ->
-        val looseConstraints =
-            constraints.copy(
-                minWidth = 0,
-                minHeight = 0,
-                maxHeight = Constraints.Infinity,
+@Composable
+internal fun QuestionTopics(topics: List<DataHolder.Topic>, onTopicClick: (DataHolder.Topic) -> Unit) {
+    if (topics.isEmpty()) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+    ) {
+        topics.forEach { topic ->
+            AppChip(
+                label = "# ${topic.name}",
+                selected = false,
+                onClick = { onTopicClick(topic) },
             )
-        val detailPlaceable =
-            subcompose("detail") {
-                if (questionContent.isEmpty()) return@subcompose
-                if (allowDetailCollapse) {
-                    QuestionDetailAnimatedViewport(
-                        questionId = questionId,
-                        questionContent = questionContent,
-                        viewportHeightPx = viewportHeightPx,
-                        isExpanded = isExpanded,
-                        overlayAlpha = 1f - expandProgress,
-                        onToggleExpanded = onToggleExpanded,
-                        onMeasuredFullHeight = { fullViewportHeightPx = it },
-                    )
-                } else {
-                    QuestionDetailStaticContent(
-                        questionId = questionId,
-                        questionContent = questionContent,
-                        onMeasuredHeight = { fullViewportHeightPx = it },
-                    )
-                }
-            }.singleOrNull()?.measure(looseConstraints)
-        val controlsPlaceable =
-            subcompose("controls") {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(AppDimens.Space12),
-                ) {
-                    if (topics.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
-                            verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
-                        ) {
-                            topics.forEach { topic ->
-                                AppChip(
-                                    label = "# ${topic.name}",
-                                    selected = false,
-                                    onClick = { onTopicClick(topic) },
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
-                    ) {
-                        Text(
-                            text = ContentStrings.answerCount(answerCount),
-                            style = LocalAppSkinTokens.current.title4,
-                            color = LocalAppSkinTokens.current.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AppSegmentedControl(
-                            options = listOf(ContentStrings.defaultSort, ContentStrings.latest),
-                            selectedIndex = if (currentSort == "updated") 1 else 0,
-                            onSelect = { onSortChange(if (it == 0) "default" else "updated") },
-                            modifier = Modifier.widthIn(max = AppDimens.SettingControlWidth).testTag(QUESTION_SORT_CONTROL_TAG),
-                            testTags = listOf(QUESTION_SORT_DEFAULT_TAG, QUESTION_SORT_UPDATED_TAG),
-                        )
-                    }
-                }
-            }.single().measure(looseConstraints)
-        val detailHeight = detailPlaceable?.height ?: 0
-        val controlsOffset = detailHeight + if (detailPlaceable == null) 0 else sectionSpacingPx
-        val totalHeight = controlsOffset + controlsPlaceable.height
-        layout(width = constraints.maxWidth, height = totalHeight) {
-            detailPlaceable?.place(0, 0)
-            controlsPlaceable.place(0, controlsOffset)
         }
     }
 }
 
 @Composable
-private fun QuestionDetailStaticContent(
-    questionId: Long,
-    questionContent: String,
-    onMeasuredHeight: (Int) -> Unit,
-) {
-    SubcomposeLayout(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .testTag(QUESTION_DETAIL_CONTENT_TAG),
-    ) { constraints ->
-        val placeable =
-            subcompose("static_detail") {
-                QuestionDetailContent(questionId = questionId, html = questionContent)
-            }.single().measure(
-                constraints.copy(
-                    minWidth = 0,
-                    minHeight = 0,
-                    maxHeight = Constraints.Infinity,
-                ),
-            )
-        if (placeable.height > 0) {
-            onMeasuredHeight(placeable.height)
-        }
-        layout(width = constraints.maxWidth, height = placeable.height) {
-            placeable.place(0, 0)
-        }
+internal fun QuestionAnswerSort(answerCount: Int, currentSort: String, onSortChange: (String) -> Unit) {
+    val skin = LocalAppSkinTokens.current
+    val sortWidth = AppDimens.Space240 * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = ContentStrings.answerCount(answerCount),
+            style = skin.title4,
+            color = skin.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(end = AppDimens.Space12).semantics { heading() },
+        )
+        AppSegmentedControl(
+            options = listOf(ContentStrings.defaultSort, ContentStrings.latest),
+            selectedIndex = if (currentSort == "updated") 1 else 0,
+            onSelect = { onSortChange(if (it == 0) "default" else "updated") },
+            modifier = Modifier.width(sortWidth).testTag(QUESTION_SORT_CONTROL_TAG),
+            testTags = listOf(QUESTION_SORT_DEFAULT_TAG, QUESTION_SORT_UPDATED_TAG),
+        )
     }
 }
 
@@ -308,14 +234,14 @@ private fun QuestionDetailAnimatedViewport(
             if (overlayAlpha > 0f) {
                 overlayPlaceable.place(0, (layoutHeight - minOf(maskHeightPx, overlayPlaceable.height)).coerceAtLeast(0))
             }
-            buttonPlaceable.place(constraints.maxWidth - buttonPlaceable.width, layoutHeight)
+            buttonPlaceable.placeRelative(constraints.maxWidth - buttonPlaceable.width, layoutHeight)
         }
     }
 }
 
 @Composable
 private fun QuestionDetailOverlayMask(alpha: Float, modifier: Modifier = Modifier) {
-    val surfaceColor = MaterialTheme.colorScheme.background
+    val surfaceColor = LocalAppSkinTokens.current.background
     Box(
         modifier =
             modifier
@@ -340,18 +266,20 @@ private fun QuestionDetailToggleButton(
     isExpanded: Boolean,
     onClick: () -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     AppTextButton(
         onClick = onClick,
-        modifier =
-            Modifier
-                .padding(end = AppDimens.Space4)
-                .testTag(QUESTION_DETAIL_TOGGLE_TAG),
+        modifier = Modifier
+            .heightIn(min = AppDimens.TouchTarget)
+            .padding(end = AppDimens.Space4)
+            .testTag(QUESTION_DETAIL_TOGGLE_TAG),
     ) {
         AppIcon(
             imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
             contentDescription = null,
+            modifier = Modifier.size(AppDimens.IconSizeCompact),
         )
-        Spacer(Modifier.width(4.dp))
-        Text(if (isExpanded) ContentStrings.collapseDetails else ContentStrings.expandDetails)
+        Spacer(Modifier.width(AppDimens.Space4))
+        Text(if (isExpanded) ContentStrings.collapseDetails else ContentStrings.expandDetails, style = skin.footnote1)
     }
 }

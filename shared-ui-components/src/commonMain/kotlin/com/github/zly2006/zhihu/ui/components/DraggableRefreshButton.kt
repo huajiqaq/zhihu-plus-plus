@@ -37,10 +37,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -63,8 +66,9 @@ fun DraggableRefreshButton(
     preferenceName: String = "fabRefresh",
     bottomAvoidance: Dp = 0.dp,
     initiallyOnLeft: Boolean = false,
-    edgeMargin: Dp = 16.dp,
+    edgeMargin: Dp = AppDimens.Space16,
     compact: Boolean = true,
+    shape: Shape? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit = {
         AppIcon(Icons.Default.Refresh, contentDescription = WidgetsStrings.refresh)
@@ -82,7 +86,7 @@ fun DraggableRefreshButton(
         edgeMargin = edgeMargin,
     ) { draggableModifier ->
         if (settingSkinIsMiuix()) {
-            MiuixDraggableRefreshButton(onClick, draggableModifier, opacityFraction, compact, content)
+            MiuixDraggableRefreshButton(onClick, draggableModifier, opacityFraction, compact, shape, content)
         } else {
             val elevation = if (opacityFraction < 1f) {
                 FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
@@ -95,7 +99,7 @@ fun DraggableRefreshButton(
                 SmallFloatingActionButton(
                     onClick = onClick,
                     modifier = draggableModifier,
-                    shape = FloatingActionButtonDefaults.smallShape,
+                    shape = shape ?: FloatingActionButtonDefaults.smallShape,
                     containerColor = containerColor,
                     contentColor = contentColor,
                     elevation = elevation,
@@ -105,6 +109,7 @@ fun DraggableRefreshButton(
                 FloatingActionButton(
                     onClick = onClick,
                     modifier = draggableModifier,
+                    shape = shape ?: FloatingActionButtonDefaults.shape,
                     containerColor = containerColor,
                     contentColor = contentColor,
                     elevation = elevation,
@@ -132,11 +137,11 @@ fun DraggableFabColumn(
     }
 }
 
-/** 窗口仅用于横竖分键；位置、手势边界和首帧放置共用所在 pane 的实测尺寸。 */
+/** 窗口仅用于横竖分键，边界来自 pane；无偏好键时位置随当前页面保存，不串到其他浮控。 */
 @Composable
 internal fun DraggableFloatingPlacement(
     modifier: Modifier,
-    preferenceName: String,
+    preferenceName: String? = null,
     bottomAvoidance: Dp = 0.dp,
     initiallyOnLeft: Boolean = false,
     onlyVertical: Boolean = false,
@@ -148,13 +153,17 @@ internal fun DraggableFloatingPlacement(
     val windowInfo = LocalWindowInfo.current
     val windowSize = windowInfo.containerSize
     val orientation = if (windowSize.width > windowSize.height) "landscape" else "portrait"
-    val placementKey = "$preferenceName-$orientation"
-    val settings = rememberSettingsStore()
+    val placementKey = "${preferenceName ?: "pane"}-$orientation"
+    val settings = if (preferenceName != null) rememberSettingsStore() else null
+    val panePositions = rememberSaveable(
+        preferenceName,
+        saver = mapSaver<MutableMap<String, Any?>>(save = { it.toMap() }, restore = { it.toMutableMap() }),
+    ) { mutableMapOf<String, Any?>() }
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
     var onRight by remember(settings, placementKey, initiallyOnLeft) {
         mutableStateOf<Boolean?>(
-            when (settings.getString("$placementKey-edge", "")) {
+            when (settings?.getString("$placementKey-edge", "") ?: panePositions["$placementKey-edge"]) {
                 "left" -> false
                 "right" -> true
                 else -> null
@@ -162,12 +171,16 @@ internal fun DraggableFloatingPlacement(
         )
     }
     var yFraction by remember(settings, placementKey) {
-        mutableFloatStateOf(settings.getFloat("$placementKey-yFraction", Float.NaN))
+        mutableFloatStateOf(
+            settings?.getFloat("$placementKey-yFraction", Float.NaN)
+                ?: panePositions["$placementKey-yFraction"] as? Float
+                ?: Float.NaN,
+        )
     }
     val legacyX = remember(settings, placementKey, initiallyOnLeft) {
-        settings.getFloat("$preferenceName-x", if (initiallyOnLeft) 0f else Float.MAX_VALUE)
+        settings?.getFloat("$preferenceName-x", if (initiallyOnLeft) 0f else Float.MAX_VALUE) ?: if (initiallyOnLeft) 0f else Float.MAX_VALUE
     }
-    val legacyY = remember(settings, placementKey) { settings.getFloat("$preferenceName-y", Float.MAX_VALUE) }
+    val legacyY = remember(settings, placementKey) { settings?.getFloat("$preferenceName-y", Float.MAX_VALUE) ?: Float.MAX_VALUE }
     var maxOffset by remember(placementKey) { mutableStateOf<Offset?>(null) }
     var dragOffset by remember(placementKey) { mutableStateOf<Offset?>(null) }
     var moved by remember(placementKey) { mutableStateOf(false) }
@@ -231,8 +244,14 @@ internal fun DraggableFloatingPlacement(
                                 if (moved && dropped != null && bounds != null) {
                                     onRight = onlyVertical || dropped.x > (minX(bounds) + bounds.x) / 2f
                                     yFraction = if (bounds.y > 0f) dropped.y.coerceIn(0f, bounds.y) / bounds.y else 0f
-                                    if (!onlyVertical) settings.putString("$placementKey-edge", if (onRight == true) "right" else "left")
-                                    settings.putFloat("$placementKey-yFraction", yFraction)
+                                    val edge = if (onRight == true) "right" else "left"
+                                    if (settings != null) {
+                                        if (!onlyVertical) settings.putString("$placementKey-edge", edge)
+                                        settings.putFloat("$placementKey-yFraction", yFraction)
+                                    } else {
+                                        panePositions["$placementKey-edge"] = edge
+                                        panePositions["$placementKey-yFraction"] = yFraction
+                                    }
                                 }
                                 dragOffset = null
                                 moved = false

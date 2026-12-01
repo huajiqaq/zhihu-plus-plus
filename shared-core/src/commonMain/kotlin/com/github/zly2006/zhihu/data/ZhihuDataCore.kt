@@ -132,7 +132,10 @@ fun FeedDisplayItem.findQualityFilterReason(settings: QualityFilterSettings): St
 }
 
 val Feed.Target.displayExcerpt: String?
-    get() = if (this is Feed.PinTarget) excerpt?.pinSummaryText()?.takeIf(String::isNotBlank) else excerpt
+    get() = if (this is Feed.PinTarget) excerpt?.pinSummaryText()?.takeIf(String::isNotBlank) else excerpt?.linkedExcerptText()
+
+val DataHolder.Pin.ContentLinkCard.displayDraftTitle: String?
+    get() = dataDraftTitle.linkedExcerptText().takeIf(String::isNotBlank)
 
 fun List<Feed>.flattenFeeds(): List<Feed> = flatMap {
     (it as? GroupFeed)?.list ?: listOf(it)
@@ -181,6 +184,7 @@ private fun Feed.toTargetDisplayItem(
     qualityFilterSettings: QualityFilterSettings,
 ): FeedDisplayItem {
     val target = target
+    fun Feed.Target.cardExcerpt() = if (this@toTargetDisplayItem.isSearchResult) excerpt else displayExcerpt
     val filterReason = if (!enableQualityFilter || reverseBlock) {
         null
     } else {
@@ -196,7 +200,7 @@ private fun Feed.toTargetDisplayItem(
     if (filterReason != null) {
         return FeedDisplayItem(
             title = target!!.title,
-            summary = target.excerpt ?: target.detailsText,
+            summary = target.cardExcerpt() ?: target.detailsText,
             details = target.detailsText,
             avatarSrc = target.author?.avatarUrl,
             authorName = target.author?.name,
@@ -214,7 +218,7 @@ private fun Feed.toTargetDisplayItem(
         is Feed.QuestionTarget,
         -> FeedDisplayItem(
             title = target.title,
-            summary = target.excerpt,
+            summary = target.cardExcerpt(),
             details = listOfNotNull(target.detailsText, actionText).joinToString(" · "),
             avatarSrc = target.author?.avatarUrl,
             authorName = target.author?.name,
@@ -230,7 +234,7 @@ private fun Feed.toTargetDisplayItem(
             val summary = (
                 textContent?.content?.pinSummaryText()?.takeIf(String::isNotBlank) ?: target.displayExcerpt ?: target.content
                     .filterIsInstance<DataHolder.Pin.ContentLinkCard>()
-                    .firstNotNullOfOrNull { it.dataDraftTitle.takeIf { title -> title.isNotBlank() } }
+                    .firstNotNullOfOrNull { it.displayDraftTitle }
             )?.takeUnless { it == title }
 
             FeedDisplayItem(

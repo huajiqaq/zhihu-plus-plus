@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.github.zly2006.zhihu.navigation.AppNavEntry
 import com.github.zly2006.zhihu.navigation.AppNavHost
 import com.github.zly2006.zhihu.navigation.LocalNavigator
@@ -56,6 +59,11 @@ import com.github.zly2006.zhihu.platform.SettingsStore
 import com.github.zly2006.zhihu.ui.components.AppBottomBar
 import com.github.zly2006.zhihu.ui.components.AppNavigationRail
 import com.github.zly2006.zhihu.ui.components.AppScaffold
+import com.github.zly2006.zhihu.ui.components.AppTextContextMenuSkin
+import com.github.zly2006.zhihu.ui.components.LocalPageTurnPane
+import com.github.zly2006.zhihu.ui.components.PageTurnFab
+import com.github.zly2006.zhihu.ui.components.PageTurnPane
+import com.github.zly2006.zhihu.ui.components.refreshShortcutPane
 
 /** 主栈每个条目的外框：登记阅读条目的来源列表页，按目的地限制栏宽，并在主页条目旁放侧边栏。 */
 @Composable
@@ -84,15 +92,20 @@ internal fun ZhihuMainListEntryFrame(
             }
         }
     }
-    /** 退场页按自身目的地测量，不能随新栈顶撑满窗口。 */
-    val entryPaneModifier = if (!layout.showMainStackListDetail && layout.isLargeLandscape && destination.isListPaneDestination()) {
+    val isSplitListEntry = if (layout.showMainStackListDetail) {
+        entry.id == layout.mainListEntry?.id
+    } else {
+        layout.isLargeLandscape && destination.isListPaneDestination()
+    }
+    /** 退场页按自身目的地测量，不能随新栈顶撑满窗口。主栈分栏时由转场提供栏宽。 */
+    val entryPaneModifier = if (isSplitListEntry && !layout.showMainStackListDetail) {
         Modifier.width(listPaneWidth).fillMaxHeight()
     } else {
         Modifier.fillMaxSize()
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
         Row(
-            entryPaneModifier.clipToBounds().then(
+            entryPaneModifier.clipToBounds().refreshShortcutPane(entry.id).then(
                 if (layout.hasMainReadingListContext) Modifier else Modifier.testTag("list_pane"),
             ),
         ) {
@@ -110,6 +123,8 @@ internal fun ZhihuMainListEntryFrame(
             Box(Modifier.weight(1f).fillMaxSize()) {
                 val parentNavigator = LocalNavigator.current
                 CompositionLocalProvider(
+                    LocalPageTurnPane provides remember(navHost, entry.id) { PageTurnPane() },
+                    LocalIsSplitListPane provides isSplitListEntry,
                     LocalIsDualPaneReading provides (
                         (layout.showMainStackListDetail || layout.showMainReadingListContext) && destination.isDetailPaneDestination()
                     ),
@@ -125,7 +140,10 @@ internal fun ZhihuMainListEntryFrame(
                     } else {
                         parentNavigator
                     },
-                ) { content() }
+                ) {
+                    AppTextContextMenuSkin(content)
+                    if (destination != MainTabs) PanePageTurnFab()
+                }
             }
         }
     }
@@ -143,34 +161,41 @@ internal fun ZhihuMainTabsSurface(
     showHomeTopActions: Boolean,
 ) {
     // 底栏与列表属于同一条目，返回过程中保留完整的来源页和内容边界。
+    val playerPadding = LocalReadingPlayerOverlayPadding.current
     AppScaffold(
         modifier = Modifier.fillMaxSize().testTag("main_tabs_surface").nestedScroll(tabs.state.bottomBarScrollConnection),
         bottomBar = {
-            if (showBottomBar) {
-                val currentBottomDestination = tabs.pages.getOrNull(tabs.state.pagerState.targetPage)?.bottomDestination
-                AnimatedVisibility(
-                    modifier = Modifier.fillMaxWidth().onSizeChanged { tabs.state.navigationBarHeightPx = it.height },
-                    visible = !autoHideBottomBar || tabs.state.isBottomBarVisible,
-                    enter = slideInVertically(tween(200)) { it },
-                    exit = slideOutVertically(tween(200)) { it },
-                ) {
-                    AppBottomBar(
-                        items = mainTabBarItems(tabs.barItems, currentBottomDestination, tabs.onTabClick),
-                        floating = floatingBottomBar,
-                        bottomPadding = bottomPadding,
-                    )
+            Box(Modifier.padding(bottom = playerPadding).heightIn(min = bottomPadding)) {
+                if (showBottomBar) {
+                    val currentBottomDestination = tabs.pages.getOrNull(tabs.state.pagerState.targetPage)?.bottomDestination
+                    AnimatedVisibility(
+                        modifier = Modifier.fillMaxWidth().onSizeChanged { tabs.state.navigationBarHeightPx = it.height },
+                        visible = !autoHideBottomBar || tabs.state.isBottomBarVisible,
+                        enter = slideInVertically(tween(200)) { it },
+                        exit = slideOutVertically(tween(200)) { it },
+                    ) {
+                        AppBottomBar(
+                            items = mainTabBarItems(tabs.barItems, currentBottomDestination, tabs.onTabClick),
+                            floating = floatingBottomBar,
+                            bottomPadding = bottomPadding,
+                        )
+                    }
                 }
             }
         },
     ) { mainPadding ->
-        MainTabsPager(
-            pagerState = tabs.state.pagerState,
-            pages = tabs.pages,
-            isActive = isActive,
-            scrollToTopTrigger = tabs.state.scrollToTopTrigger,
-            innerPadding = mainPadding,
-            showHomeTopActions = showHomeTopActions,
-        )
+        /** 当前栏的朗读面板已计入 mainPadding，列表和浮动控件只预留一次。 */
+        CompositionLocalProvider(LocalReadingPlayerOverlayPadding provides 0.dp) {
+            MainTabsPager(
+                pagerState = tabs.state.pagerState,
+                pages = tabs.pages,
+                isActive = isActive,
+                scrollToTopTrigger = tabs.state.scrollToTopTrigger,
+                innerPadding = mainPadding,
+                showHomeTopActions = showHomeTopActions,
+            )
+            Box(Modifier.fillMaxSize().padding(mainPadding)) { PageTurnFab() }
+        }
     }
 }
 

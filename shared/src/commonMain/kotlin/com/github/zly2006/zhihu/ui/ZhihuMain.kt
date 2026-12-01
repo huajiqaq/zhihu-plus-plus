@@ -22,7 +22,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,6 +59,7 @@ import com.github.zly2006.zhihu.navigation.AppNavDisplay
 import com.github.zly2006.zhihu.navigation.AppNavHost
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.EmptyDetail
+import com.github.zly2006.zhihu.navigation.LocalAppNavEntry
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.navigation.Login
 import com.github.zly2006.zhihu.navigation.MainTabs
@@ -74,11 +73,11 @@ import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.ReadingPlayerState
 import com.github.zly2006.zhihu.reading.rememberReadingPlayerController
-import com.github.zly2006.zhihu.ui.components.AppBottomSheet
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppOverlayBlurController
 import com.github.zly2006.zhihu.ui.components.AppOverlayHost
 import com.github.zly2006.zhihu.ui.components.AppScaffold
+import com.github.zly2006.zhihu.ui.components.BindRefreshShortcutPanes
 import com.github.zly2006.zhihu.ui.components.LocalAppGlassEnabled
 import com.github.zly2006.zhihu.ui.components.LocalAppOverlayBlurController
 import com.github.zly2006.zhihu.ui.components.LocalNavHostLifecycleOwner
@@ -165,6 +164,18 @@ fun ZhihuMain(
         landscapeListDetailEnabled = preferenceState.landscapeListDetailEnabled,
     )
     val currentDestination = panes.currentDestination
+    val detailEntryId = detailHost.topEntryId
+    val refreshPrimaryEntry = if (panes.showDetailPane || panes.hasMainReadingListContext) detailEntryId else panes.currentEntryId
+    val refreshSecondaryEntry = when {
+        (panes.showListDetail && panes.showDetailPane) || panes.showMainReadingListContext -> panes.currentEntryId
+        panes.showMainStackListDetail && currentDestination != Login -> panes.mainListEntry?.id
+        else -> null
+    }
+    BindRefreshShortcutPanes(refreshPrimaryEntry, refreshSecondaryEntry) {
+        navHost.topEntryId == panes.currentEntryId && detailHost.topEntryId == detailEntryId &&
+            paneState.detailOwnerEntryId == panes.detailOwnerEntryId && overlayBlurController.openedOverlayCount == 0 &&
+            (refreshSecondaryEntry == null || navHost.containsEntry(refreshSecondaryEntry))
+    }
     val mainPaneLifecycleOwner = rememberLifecycleOwner(
         maxLifecycle = if (panes.hasMainReadingListContext && !panes.isLargeLandscape) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
     )
@@ -184,12 +195,7 @@ fun ZhihuMain(
     val shouldCompactPlayerOnBackgroundInteraction by rememberUpdatedState(
         readingUi.isExpandedByUser && !panes.isOnReadingDetail,
     )
-    val readingPlayerOverlayPadding = when {
-        !readingPlayerState.hasSession -> 0.dp
-        !isReadingPlayerExpanded -> 0.dp
-        readingUi.heightPx > 0 -> with(density) { readingUi.heightPx.toDp() } + 16.dp
-        else -> 16.dp
-    }
+    val readingPlayerOverlayPadding = if (isReadingPlayerExpanded) with(density) { readingUi.heightPx.toDp() } else 0.dp
     ZhihuMainReadingPlayerEffects(
         ui = readingUi,
         readingPlayerState = readingPlayerState,
@@ -204,9 +210,25 @@ fun ZhihuMain(
         detailHost = detailHost,
         layout = panes,
         animatePageScroll = predictiveBackEnabled,
-        navigate = navigate,
         onTabClicked = { readingUi.isExpandedByUser = false },
     )
+    val playerEntryId = if (panes.showDetailPane || (panes.hasMainReadingListContext && !panes.isLargeLandscape)) {
+        detailHost.topEntryId
+    } else {
+        panes.currentEntryId
+    }
+    val compactBottomBarHeight = if (readingPlayerState.hasSession && !isReadingPlayerExpanded) {
+        maxOf(
+            playerEntryId?.let { readingUi.bottomBarHeightReaders[it]?.invoke() } ?: 0.dp,
+            if (playerEntryId == panes.currentEntryId && panes.showMainNavigation && showMainNavigationBar && !panes.sideRailEligible && (!autoHideBottomBar || tabs.state.isBottomBarVisible)) {
+                with(density) { tabs.state.navigationBarHeightPx.toDp() }
+            } else {
+                0.dp
+            },
+        )
+    } else {
+        0.dp
+    }
     LocalMainNavigationBinding.current?.let { bind ->
         if (tabsState.startupHandled) SideEffect { bind(detailHost, paneState) }
     }
@@ -240,6 +262,13 @@ fun ZhihuMain(
         },
         LocalAppOverlayBlurController provides overlayBlurController,
         LocalAppGlassEnabled provides appBlurEnabled,
+        LocalReadingPlayerBottomBarHeightReaders provides readingUi.bottomBarHeightReaders,
+        LocalReadingPlayerOverlayPadding providesComputed {
+            if (playerEntryId != null && LocalAppNavEntry.currentValue?.id == playerEntryId) readingPlayerOverlayPadding else 0.dp
+        },
+        LocalReadingPlayerOverlayOffsetState providesComputed {
+            if (playerEntryId != null && LocalAppNavEntry.currentValue?.id == playerEntryId) readingUi.overlayOffsetState else null
+        },
         LocalNavHostLifecycleOwner provides LocalLifecycleOwner.current,
     ) {
         AppOverlayHost {
@@ -266,8 +295,6 @@ fun ZhihuMain(
                                 LocalArticleNavHost provides navHost,
                                 LocalLifecycleOwner provides mainPaneLifecycleOwner,
                                 LocalNavigator provides mainPaneNavigator,
-                                LocalReadingPlayerOverlayPadding provides readingPlayerOverlayPadding,
-                                LocalReadingPlayerOverlayOffsetState provides readingUi.overlayOffsetState,
                                 LocalSelectedContentDestination provides panes.selectedContentDestination,
                             ) {
                                 AppNavDisplay(
@@ -374,8 +401,6 @@ fun ZhihuMain(
                                         onNavigateTopLevel = tabs.navigateTopLevel,
                                     ),
                                     selectedContentDestination = panes.selectedContentDestination,
-                                    readingPlayerOverlayPadding = readingPlayerOverlayPadding,
-                                    readingPlayerOverlayOffsetState = readingUi.overlayOffsetState,
                                     navTransition = navTransition,
                                     navEffects = navEffects,
                                     swipeBack = swipeBack,
@@ -400,41 +425,32 @@ fun ZhihuMain(
                     )
                 }
 
-                if (readingPlayer != null) ZhihuMainReadingPlayerBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            start = if (panes.showListDetail && panes.showDetailPane) detailPaneStart else 0.dp,
-                            bottom = 16.dp + if (
-                                !panes.showDetailPane && panes.showMainNavigation && showMainNavigationBar && !panes.useSideRail && (!autoHideBottomBar || tabs.state.isBottomBarVisible)
-                            ) {
-                                with(density) { tabs.state.navigationBarHeightPx.toDp() }
-                            } else {
-                                bottomPadding
-                            },
-                        ).fillMaxWidth(),
-                    ui = readingUi,
-                    readingPlayer = readingPlayer,
-                    readingPlayerState = readingPlayerState,
-                    settings = settings,
-                    isExpanded = isReadingPlayerExpanded,
-                    isOnReadingDetail = panes.isOnReadingDetail,
-                )
-            }
-
-            if (accountSheetVisible) {
-                CompositionLocalProvider(LocalNavigator provides mainPaneNavigator) {
-                    AppBottomSheet(
-                        onDismissRequest = onDismissAccountSheet,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        AccountSettingScreen(
-                            innerPadding = PaddingValues(0.dp),
-                            onDismissRequest = onDismissAccountSheet,
+                if (readingPlayer != null) {
+                    val playerPane = when {
+                        panes.showListDetail && !panes.showDetailPane -> Modifier.align(Alignment.CenterStart).width(listPaneWidth)
+                        currentDestination != Login && (panes.showListDetail || panes.showMainStackListDetail || panes.showMainReadingListContext) ->
+                            Modifier.align(Alignment.CenterEnd).width(detailPaneWidth)
+                        else -> Modifier.fillMaxWidth()
+                    }
+                    Box(playerPane.fillMaxHeight()) {
+                        ZhihuMainReadingPlayerBar(
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding).fillMaxWidth(),
+                            compactBottomBarHeight = compactBottomBarHeight,
+                            ui = readingUi,
+                            readingPlayer = readingPlayer,
+                            readingPlayerState = readingPlayerState,
+                            settings = settings,
+                            isExpanded = isReadingPlayerExpanded,
+                            isOnReadingDetail = panes.isOnReadingDetail,
                         )
                     }
                 }
             }
+
+            AccountSettingSheet(
+                visible = accountSheetVisible,
+                onDismissRequest = onDismissAccountSheet,
+            )
 
             if (readingPlayer != null) ZhihuMainReadingQueueSheet(
                 ui = readingUi,

@@ -68,7 +68,7 @@ fun defaultBottomBarSelectionKeys(
     linkedSetOf(Home.name, Follow.name, Daily.name)
 }
 
-/** 移动端历史位于账号面板；桌面可将它保留为导航快捷入口。 */
+/** 移动端底栏位数有限，历史从账号面板进入；桌面侧栏可把历史作为主分页。 */
 fun availableBottomBarItemKeys(maximumSelection: Int?): List<String> = topLevelDestinationsInOrder
     .map { it.first }
     .filterNot { maximumSelection != null && it == OnlineHistory.name }

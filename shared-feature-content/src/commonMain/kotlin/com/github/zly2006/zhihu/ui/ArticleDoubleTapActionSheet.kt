@@ -26,9 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +35,7 @@ import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.ui.AnswerDoubleTapAction
 import com.github.zly2006.zhihu.ui.components.AppBottomSheet
 import com.github.zly2006.zhihu.ui.components.AppButton
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 
 /** 双击回答的动作设为「询问并记住」时弹出的面板；选中的动作交给 [onSelect] 保存并执行。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,10 +47,7 @@ internal fun ArticleDoubleTapActionSheet(
 ) {
     AppBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
+        sheetState = rememberAppBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
             modifier = Modifier

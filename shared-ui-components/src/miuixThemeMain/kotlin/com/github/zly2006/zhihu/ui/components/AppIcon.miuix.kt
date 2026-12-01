@@ -51,6 +51,7 @@ import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.ListView
 import top.yukonga.miuix.kmp.icon.extended.Lock
+import top.yukonga.miuix.kmp.icon.extended.Messages
 import top.yukonga.miuix.kmp.icon.extended.Mic
 import top.yukonga.miuix.kmp.icon.extended.MicSlash
 import top.yukonga.miuix.kmp.icon.extended.More
@@ -102,6 +103,7 @@ internal actual fun miuixAppIconVector(image: ImageVector): ImageVector {
         "ArrowForward" -> MiuixIcons.Forward
         "ArrowForwardIos" -> MiuixIcons.ChevronForward
         "KeyboardArrowRight", "ChevronRight", "NavigateNext" -> MiuixIcons.Basic.ArrowRight
+        "Comment", "ChatBubbleOutline" -> MiuixIcons.Messages
         "Search" -> MiuixIcons.Basic.Search
         "Clear" -> MiuixIcons.Basic.SearchCleanup
         "Close" -> MiuixIcons.Basic.Close

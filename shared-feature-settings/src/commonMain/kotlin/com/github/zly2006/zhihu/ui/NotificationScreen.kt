@@ -17,42 +17,44 @@
 
 package com.github.zly2006.zhihu.ui
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
 import com.github.zly2006.zhihu.i18n.NotificationsStrings
+import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.navigation.Notification
 import com.github.zly2006.zhihu.notification.rememberNotificationSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
-import com.github.zly2006.zhihu.ui.components.AppFilledTonalIconButton
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
 import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.PaginatedList
-import com.github.zly2006.zhihu.ui.components.ProgressIndicatorFooter
+import com.github.zly2006.zhihu.ui.components.SettingsContent
+import com.github.zly2006.zhihu.ui.components.appGroupedPageBackground
 import com.github.zly2006.zhihu.ui.components.appPageTitleBarScroll
 import com.github.zly2006.zhihu.ui.components.rememberAppPageTitleBarScrollState
 import com.github.zly2006.zhihu.viewmodel.NotificationViewModel
@@ -66,6 +68,7 @@ const val NOTIFICATION_SCREEN_BACK_BUTTON_TAG = "notification_screen_back_button
 @Composable
 fun NotificationScreen() {
     val titleBarScrollState = rememberAppPageTitleBarScrollState()
+    val background = appGroupedPageBackground()
     val navigator = LocalNavigator.current
     val settingsStore = rememberNotificationSettingsStore()
     val accountStore = rememberZhihuAccountStore()
@@ -75,25 +78,26 @@ fun NotificationScreen() {
     val environment = rememberNotificationEnvironment(settingsStore)
     val coroutineScope = rememberCoroutineScope()
     val userMessages = rememberUserMessageSink()
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycleState == Lifecycle.State.RESUMED
+    val listState = key(accountClient) { rememberLazyListState() }
 
-    LaunchedEffect(lifecycleOwner, environment, accountClient) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.refresh(environment)
-        }
+    LaunchedEffect(viewModel, accountClient, resumed) {
+        if (resumed) viewModel.loadFor(environment, refreshOnResume = true)
     }
 
     AppScaffold(
         modifier = Modifier.fillMaxSize().appPageTitleBarScroll(titleBarScrollState),
+        containerColor = background,
         topBar = {
             AppPageTitleBar(
-                title = NotificationsStrings.messages,
+                title = ReaderStrings.notifications,
                 onBack = navigator.onNavigateBack,
                 backTag = NOTIFICATION_SCREEN_BACK_BUTTON_TAG,
                 scrollState = titleBarScrollState,
                 actions = {
                     if (viewModel.unreadCount > 0 || markingAllRead) {
-                        AppFilledTonalIconButton(
+                        AppIconButton(
                             enabled = !markingAllRead,
                             onClick = {
                                 if (!markingAllRead && accountStore.client === accountClient) {
@@ -119,56 +123,48 @@ fun NotificationScreen() {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ),
             )
         },
     ) { paddingValues ->
         AppPullToRefreshBox(
-            isRefreshing = viewModel.isLoading,
+            isRefreshing = viewModel.isLoadingFirstPage,
             onRefresh = { viewModel.refresh(environment) },
-            modifier = Modifier.padding(paddingValues),
-        ) {
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(paddingValues),
+            contentPadding = notificationListPadding(paddingValues),
+            scrollState = listState,
+        ) { contentPadding ->
             PaginatedList(
-                items = viewModel.allData,
-                onLoadMore = { viewModel.loadMore(environment) },
+                contentPadding = contentPadding,
+                items = viewModel.allData.filter(settingsStore::shouldShowNotification),
+                canAutoLoadMore = resumed && viewModel.hasNextPage,
+                onLoadMore = { viewModel.loadNextPage(environment) },
+                emptyTitle = NotificationsStrings.empty,
+                showEndOfList = false,
                 isEnd = { viewModel.isEnd },
                 isLoading = { viewModel.isLoading },
                 loadError = { viewModel.errorMessage },
                 onRetry = { viewModel.retry(environment) },
-                modifier = Modifier.fillMaxSize(),
-                footer = ProgressIndicatorFooter,
+                modifier = Modifier.fillMaxSize().testTag("notification_list"),
+                listState = listState,
                 key = { it.stableId },
                 topContent = {
                     item(key = "notification_categories") {
-                        NotificationCategoryRow(
-                            unreadCounts = viewModel.categoryUnreadCounts,
-                            showUnreadBadges = settingsStore.getUnreadBadgeEnabled(),
-                            onCategoryClick = { category ->
-                                navigator.onNavigate(
-                                    Notification.Entry(category.entryName, title = ""),
-                                )
-                            },
-                        )
-                    }
-                    viewModel.invitation?.let { invitation ->
-                        item(key = "notification_invitation") {
-                            NotificationInvitationRow(
-                                invitation = invitation,
-                                showUnreadBadge = settingsStore.getUnreadBadgeEnabled(),
-                                onClick = { navigator.onNavigate(Notification.Invitations) },
+                        SettingsContent {
+                            NotificationCategoryGroup(
+                                unreadCounts = viewModel.categoryUnreadCounts,
+                                invitation = viewModel.invitation,
+                                showUnreadBadges = settingsStore.getUnreadBadgeEnabled(),
+                                onCategoryClick = { navigator.onNavigate(Notification.Entry(it.entryName, title = "")) },
+                                onInvitationClick = { navigator.onNavigate(Notification.Invitations) },
                             )
                         }
                     }
-                    item(key = "notification_messages_divider") {
-                        HorizontalDivider(
-                            thickness = 8.dp,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                        )
-                    }
                 },
             ) { notification ->
-                if (settingsStore.shouldShowNotification(notification)) {
+                SettingsContent {
                     NotificationConversationRow(notification, showUnreadBadge = settingsStore.getUnreadBadgeEnabled())
                 }
             }

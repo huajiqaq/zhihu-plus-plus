@@ -19,8 +19,6 @@
 
 package com.github.zly2006.zhihu.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -29,17 +27,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.github.zly2006.zhihu.account.LocalZhihuAccountStore
 import com.github.zly2006.zhihu.account.ZhihuAccountClient
 import com.github.zly2006.zhihu.account.createWebAccountStore
 import com.github.zly2006.zhihu.account.rememberAccountQrConfirmationOpener
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
-import com.github.zly2006.zhihu.account.revokeWebAppSession
 import com.github.zly2006.zhihu.nlp.stopWebOfflineNlp
 import com.github.zly2006.zhihu.notification.WebSystemNotificationOwner
 import com.github.zly2006.zhihu.viewmodel.filter.closeWebContentFilterDatabase
@@ -53,17 +53,23 @@ import com.github.zly2006.zhihu.platform.applySavedAppLanguage
 import com.github.zly2006.zhihu.platform.rememberExternalUrlOpener
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.ReadingPlayerHost
+import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.theme.LocalAppTheme
+import com.github.zly2006.zhihu.theme.ThemeStyle
 import com.github.zly2006.zhihu.theme.ZhihuTheme
 import com.github.zly2006.zhihu.ui.components.AppDialog
+import com.github.zly2006.zhihu.ui.components.AppKeyboardShortcutsHost
 import com.github.zly2006.zhihu.ui.components.AppStartupSplash
 import com.github.zly2006.zhihu.ui.components.ContinuousUsageReminderHost
 import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
 import com.github.zly2006.zhihu.ui.components.WebUserMessageHost
+import com.github.zly2006.zhihu.ui.components.platformPrefersRefreshButton
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
 import kotlinx.browser.document
 import kotlinx.browser.window
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +91,6 @@ fun WebZhihuMain(stopResources: suspend () -> Unit) {
     var running by remember { mutableStateOf(true) }
     DisposableEffect(store) {
         var clientJob: Job? = null
-        var revokeOwnerId: String? = null
         var accountStopped = false
         attachWebDeletionHost { done ->
             shutdownScope.launch {
@@ -96,13 +101,11 @@ fun WebZhihuMain(stopResources: suspend () -> Unit) {
                 attempt {
                     if (!accountStopped) {
                         if (clientJob == null) clientJob = store.client.httpClient().coroutineContext.job
-                        if (revokeOwnerId == null) revokeOwnerId = store.session.profile?.id.orEmpty()
                         store.close()
                         clientJob.join()
                         accountStopped = true
                     }
                 }
-                attempt { revokeWebAppSession(revokeOwnerId.orEmpty()) }
                 attempt { notifications.stopForDeletion() }
                 attempt { stopWebOfflineNlp() }
                 running = false
@@ -117,10 +120,16 @@ fun WebZhihuMain(stopResources: suspend () -> Unit) {
         onDispose(store::close)
     }
     if (!running) return
-    CompositionLocalProvider(LocalZhihuAccountStore provides store, LocalViewModelStoreOwner provides modelOwner) {
+    val navigationOwner = rememberNavigationEventDispatcherOwner(parent = LocalNavigationEventDispatcherOwner.current)
+    CompositionLocalProvider(
+        LocalZhihuAccountStore provides store,
+        LocalViewModelStoreOwner provides modelOwner,
+        LocalNavigationEventDispatcherOwner provides navigationOwner,
+    ) {
         DisposableEffect(Unit) { onDispose { unmounted.complete(Unit) } }
         AppStartupSplash {
             ZhihuTheme {
+                WebDialogThemeEffect()
                 WebUserMessageHost(
                     blockedLinkPrompt = { host, retry, dismiss ->
                         AppDialog(
@@ -142,7 +151,7 @@ fun WebZhihuMain(stopResources: suspend () -> Unit) {
                             LocalPageTurnDispatcher provides pageTurnDispatcher,
                             LocalAccountQrConfirmationOpener provides openQrConfirmation,
                         ) {
-                            Box(Modifier.fillMaxSize()) {
+                            AppKeyboardShortcutsHost(enablePageTurn = false, enableRefresh = platformPrefersRefreshButton()) {
                                 ReadingPlayerHost {
                                     WebMainContent(client, notifications)
                                 }
@@ -154,6 +163,39 @@ fun WebZhihuMain(stopResources: suspend () -> Unit) {
             }
         }
     }
+}
+
+/** 仅将已解析主题投影到同一文档内的应用 DOM 对话框。 */
+@Composable
+private fun WebDialogThemeEffect() {
+    val theme = LocalAppTheme.current
+    val colors = LocalAppSkinTokens.current
+    DisposableEffect(theme.style, theme.isDarkTheme, colors) {
+        val root = document.documentElement as? HTMLElement ?: return@DisposableEffect onDispose {}
+        val miuix = theme.style == ThemeStyle.MIUIX
+        root.setAttribute("data-zhihu-dialog-skin", if (miuix) "miuix" else "m3e")
+        root.setAttribute("data-zhihu-dialog-mode", if (theme.isDarkTheme) "dark" else "light")
+        val palette = mapOf(
+            "--zhihu-dialog-surface" to (if (miuix) colors.surfaceContainer else colors.surfaceContainerHigh),
+            "--zhihu-dialog-on-surface" to colors.onSurface,
+            "--zhihu-dialog-supporting" to colors.onSurfaceVariantSummary,
+            "--zhihu-dialog-primary" to colors.primary,
+            "--zhihu-dialog-on-primary" to colors.onPrimary,
+            "--zhihu-dialog-secondary" to colors.secondaryVariant,
+            "--zhihu-dialog-on-secondary" to colors.onSecondaryVariant,
+        )
+        palette.forEach { (name, color) -> root.style.setProperty(name, color.toCssColor()) }
+        onDispose {
+            root.removeAttribute("data-zhihu-dialog-skin")
+            root.removeAttribute("data-zhihu-dialog-mode")
+            palette.keys.forEach { root.style.removeProperty(it) }
+        }
+    }
+}
+
+private fun Color.toCssColor(): String {
+    val argb = toArgb().toUInt().toString(16).padStart(8, '0')
+    return "#${argb.drop(2)}${argb.take(2)}"
 }
 
 @JsFun("(stop) => globalThis.zhihuAppDeletion.attachHost(() => new Promise((resolve, reject) => stop(ok => ok ? resolve() : reject(new Error('Root shutdown incomplete')))))")

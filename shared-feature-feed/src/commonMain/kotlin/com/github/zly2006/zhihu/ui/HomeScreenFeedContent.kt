@@ -23,10 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.github.zly2006.zhihu.data.Feed
@@ -51,7 +48,6 @@ import com.github.zly2006.zhihu.viewmodel.local.LocalHomeFeedViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreenFeedContent(
-    createMenuBlurRadius: Dp,
     pageBackground: Color,
     showTopActions: Boolean,
     avatarUrl: String?,
@@ -65,8 +61,8 @@ internal fun HomeScreenFeedContent(
     paginationEnvironment: PaginationEnvironment,
     listState: LazyListState,
     pageTurnTarget: PageTurnTarget,
-    onFeedListPositioned: (LayoutCoordinates) -> Unit,
-    feedBottomPadding: Dp,
+    bottomPadding: Dp,
+    registerKeyboardRefresh: Boolean,
     transactions: List<HomeTransaction>,
     transactionsExpanded: () -> Boolean,
     onTransactionsClick: () -> Unit,
@@ -78,9 +74,7 @@ internal fun HomeScreenFeedContent(
     navigator: Navigator,
 ) {
     AppScaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .blur(createMenuBlurRadius),
+        modifier = Modifier.fillMaxSize(),
         containerColor = pageBackground,
         topBar = {
             if (!showTopActions) {
@@ -96,25 +90,31 @@ internal fun HomeScreenFeedContent(
             )
         },
     ) { scaffoldPadding ->
-        HomeScreenAccountSheet(
+        AccountSettingSheet(
             visible = showAccountBottomSheet,
+            onDismissRequest = onAccountDismiss,
             unreadCount = unreadCount,
             showUnreadBadge = showUnreadBadge,
-            onDismiss = onAccountDismiss,
         )
 
-        FeedPullToRefresh(viewModel, paginationEnvironment, padding = PaddingValues(top = scaffoldPadding.calculateTopPadding())) {
+        FeedPullToRefresh(
+            viewModel,
+            paginationEnvironment,
+            padding = PaddingValues(top = scaffoldPadding.calculateTopPadding(), bottom = bottomPadding),
+            scrollState = listState,
+            refreshButtonTag = HOME_REFRESH_BUTTON_TAG,
+            registerKeyboardRefresh = registerKeyboardRefresh,
+        ) { contentPadding ->
             PaginatedList(
                 items = viewModel.displayItems,
                 listState = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .pageTurnViewportWithGuide(pageTurnTarget)
-                    .onGloballyPositioned(onFeedListPositioned)
                     .testTag(HOME_FEED_LIST_TAG),
                 contentPadding = PaddingValues(
-                    top = scaffoldPadding.calculateTopPadding() + AppDimens.Space8,
-                    bottom = feedBottomPadding,
+                    top = contentPadding.calculateTopPadding() + AppDimens.Space8,
+                    bottom = contentPadding.calculateBottomPadding(),
                 ),
                 onLoadMore = { viewModel.loadMore(paginationEnvironment) },
                 isEnd = { viewModel.isEnd },

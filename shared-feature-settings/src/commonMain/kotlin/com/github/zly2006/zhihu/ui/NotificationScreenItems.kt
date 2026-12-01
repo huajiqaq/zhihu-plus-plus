@@ -55,6 +55,7 @@ import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.util.formatRelativeTime
 import com.github.zly2006.zhihu.viewmodel.MobileNotificationCategory
 
@@ -63,6 +64,7 @@ fun NotificationItemView(
     notification: MobileNotificationTimelineItem,
     entryName: String,
     showUnreadBadge: Boolean,
+    actions: @Composable () -> Unit = {},
 ) {
     val navigate = LocalNavigator.current.onNavigate
     val splitTargets = entryName == MobileNotificationCategory.Comment.entryName || entryName == MobileNotificationCategory.Like.entryName
@@ -79,21 +81,13 @@ fun NotificationItemView(
     val unread = showUnreadBadge && notification.isUnread
     val backgroundColor = if (unread) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.1f) else Color.Transparent
 
-    Surface(
+    FeedItemSurface(
+        containerTint = backgroundColor,
         modifier = Modifier
-            .fillMaxWidth()
             .testTag("notification_item_${notification.stableId}")
             .semantics { if (showUnreadBadge) stateDescription = if (unread) NotificationsStrings.unread else NotificationsStrings.read },
-        color = backgroundColor,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = notificationHorizontalPadding(),
-                    vertical = AppDimens.Space12,
-                ),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -119,7 +113,7 @@ fun NotificationItemView(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .testTag("notification_avatar_${notification.stableId}")
-                        .openNotificationTarget(authorDestination, navigate, NotificationsStrings.openProfile)
+                        .openNotificationTarget(authorDestination, navigate, NotificationsStrings.openProfile, CircleShape)
                     val description = authorDestination?.let { NotificationsStrings.avatarDescription(it.name) }
                     if (avatarUrl.isNotBlank()) {
                         AsyncImage(model = avatarUrl, contentDescription = description, modifier = modifier)
@@ -130,7 +124,7 @@ fun NotificationItemView(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxWidth().then(headingClick), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.fillMaxWidth().testTag("notification_heading_${notification.stableId}").then(headingClick), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = notification.displayTitle(),
                             style = MaterialTheme.typography.titleMedium,
@@ -149,7 +143,7 @@ fun NotificationItemView(
                             )
                         }
                     }
-                    Column(Modifier.fillMaxWidth().then(primaryClick)) {
+                    Column(Modifier.fillMaxWidth().testTag("notification_body_${notification.stableId}").then(primaryClick)) {
                         notification.bodyPreview.takeIf(String::isNotBlank)?.let { body ->
                             Spacer(modifier = Modifier.height(4.dp))
                             NotificationPreviewText(html = body, messageId = notification.stableId, modifier = Modifier.fillMaxWidth())
@@ -165,6 +159,7 @@ fun NotificationItemView(
             }
 
             NotificationItemQuotedContent(notification, navigate)
+            actions()
         }
     }
 }
@@ -180,44 +175,38 @@ internal fun NotificationItemQuotedContent(
     val image = source?.previewImage
     if (quotedPreview.isNotBlank() || sourceText.isNotBlank() || image != null) {
         Spacer(modifier = Modifier.height(10.dp))
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (quotedPreview.isNotBlank()) {
-                    NotificationPreviewText(
-                        html = quotedPreview,
-                        messageId = notification.stableId,
-                        modifier = Modifier.fillMaxWidth().openNotificationTarget(notification.quotedDestination, navigate, NotificationsStrings.openQuote),
-                    )
-                }
-                if (sourceText.isNotBlank() || image != null) {
-                    Row(
-                        Modifier.fillMaxWidth().openNotificationTarget(notification.sourceDestination, navigate, NotificationsStrings.openSource),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (sourceText.isNotBlank()) {
-                            NotificationPreviewText(
-                                html = sourceText,
-                                messageId = notification.stableId,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f),
+        Column(Modifier.fillMaxWidth().padding(start = AppDimens.Space12), verticalArrangement = Arrangement.spacedBy(AppDimens.Space4)) {
+            if (quotedPreview.isNotBlank()) {
+                NotificationPreviewText(
+                    html = quotedPreview,
+                    messageId = notification.stableId,
+                    modifier = Modifier.fillMaxWidth().testTag("notification_quote_${notification.stableId}").openNotificationTarget(notification.quotedDestination, navigate, NotificationsStrings.openQuote),
+                )
+            }
+            if (sourceText.isNotBlank() || image != null) {
+                Row(
+                    Modifier.fillMaxWidth().testTag("notification_source_${notification.stableId}").openNotificationTarget(notification.sourceDestination, navigate, NotificationsStrings.openSource),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sourceText.isNotBlank()) {
+                        NotificationPreviewText(
+                            html = sourceText,
+                            messageId = notification.stableId,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (image != null) {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            AsyncImage(
+                                model = image,
+                                contentDescription = if (source.hasVideo) NotificationsStrings.sourceVideoCover else NotificationsStrings.sourceImage,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(56.dp).clip(MaterialTheme.shapes.small),
                             )
-                        }
-                        if (image != null) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                AsyncImage(
-                                    model = image,
-                                    contentDescription = if (source.hasVideo) NotificationsStrings.sourceVideoCover else NotificationsStrings.sourceImage,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(56.dp).clip(MaterialTheme.shapes.small),
-                                )
-                                if (source.hasVideo) {
-                                    Text(NotificationsStrings.video, Modifier.background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                }
+                            if (source.hasVideo) {
+                                Text(NotificationsStrings.video, Modifier.background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }

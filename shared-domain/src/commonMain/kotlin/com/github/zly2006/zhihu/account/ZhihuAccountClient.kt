@@ -26,15 +26,14 @@ import com.github.zly2006.zhihu.data.Http403Log
 import com.github.zly2006.zhihu.data.HttpFailureKind
 import com.github.zly2006.zhihu.data.HttpFailureRecord
 import com.github.zly2006.zhihu.data.RecoverableTicketRequest
-import com.github.zly2006.zhihu.data.ZHIHU_ME_URL
 import com.github.zly2006.zhihu.data.ZhihuJson
 import com.github.zly2006.zhihu.data.fetchVerifiedZhihuSession
 import com.github.zly2006.zhihu.data.installZhihuCommonClientConfig
 import com.github.zly2006.zhihu.data.installZhihuMobileClientProfile
 import com.github.zly2006.zhihu.data.isZhihuRequestHost
+import com.github.zly2006.zhihu.data.redactDiagnosticText
 import com.github.zly2006.zhihu.data.resolveVerificationUrl
 import com.github.zly2006.zhihu.data.toCookieHeaderString
-import com.github.zly2006.zhihu.i18n.AccountStrings
 import com.github.zly2006.zhihu.i18n.DomainStrings
 import com.github.zly2006.zhihu.util.DisplayFailure
 import com.github.zly2006.zhihu.util.ZHIHU_WEB_ZSE93
@@ -45,16 +44,13 @@ import com.github.zly2006.zhihu.util.raiseForStatus
 import com.github.zly2006.zhihu.util.signZhihuFetchRequest
 import com.github.zly2006.zhihu.viewmodel.AccountAigcVoteEnvironment
 import io.ktor.client.HttpClient
-import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.plugins.api.SendingRequest
 import io.ktor.client.plugins.api.SetupRequest
 import io.ktor.client.plugins.api.createClientPlugin
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
-import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -71,7 +67,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
-import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.AttributeKey
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
@@ -86,13 +81,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.io.files.Path
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -104,85 +95,35 @@ enum class BrowserSessionStatus { Unchecked, MissingBridge, Guest, Authenticated
 /** 只跨账号客户端重建保存一次登录反馈，不保留凭据或旧页面回调。 */
 class LoginSuccessReceipt internal constructor(val username: String, internal val owner: ZhihuAccountClient)
 
-data class BrowserCommentSendResult(val comment: JsonObject, val restored: Boolean)
-
-internal interface BrowserAccountEngine : HttpClientEngine {
-    suspend fun revokeSession(owner: ZhihuAccountClient): Unit = throw BrowserBridgeException(BrowserSessionStatus.Denied)
-
-    suspend fun identityAccounts(owner: ZhihuAccountClient): List<ZhihuIdentityAccount> = throw BrowserBridgeException(BrowserSessionStatus.Denied)
-
-    suspend fun changeIdentity(owner: ZhihuAccountClient, targetUserId: String?): Boolean = throw BrowserBridgeException(BrowserSessionStatus.Denied)
-
-    suspend fun sendCommentAs(owner: ZhihuAccountClient, sender: CommentSender, url: String, body: JsonObject): BrowserCommentSendResult =
-        throw BrowserBridgeException(BrowserSessionStatus.Denied)
-
-    suspend fun restoreCommentIdentity(owner: ZhihuAccountClient): Boolean = throw BrowserBridgeException(BrowserSessionStatus.Denied)
-
-    suspend fun sendMessage(owner: ZhihuAccountClient, receiverId: String, content: String): String =
-        throw BrowserBridgeException(BrowserSessionStatus.Denied)
+private fun browserFailureMessage(message: String, detail: String?): String {
+    val safeDetail = detail?.takeIf { it.length <= 200 }
+        ?.let(::redactDiagnosticText)?.filterNot(Char::isISOControl)?.trim()?.take(200)
+    return if (safeDetail.isNullOrEmpty()) message else "$message\n$safeDetail"
 }
 
 internal class BrowserBridgeException(
     val status: BrowserSessionStatus,
-    historyGrantExpired: Boolean = false,
+    detail: String? = null,
 ) : DisplayFailure({
-        when (status) {
-            BrowserSessionStatus.MissingBridge -> DomainStrings.bridgeMissing
-            BrowserSessionStatus.Guest -> DomainStrings.bridgeGuest
-            BrowserSessionStatus.Expired -> if (historyGrantExpired) DomainStrings.browserHistoryGrantExpired else DomainStrings.bridgeExpired
-            BrowserSessionStatus.Denied -> DomainStrings.bridgeDenied
-            else -> DomainStrings.bridgeUnavailable
-        }
+        browserFailureMessage(
+            when (status) {
+                BrowserSessionStatus.MissingBridge -> DomainStrings.bridgeMissing
+                BrowserSessionStatus.Guest -> DomainStrings.bridgeGuest
+                BrowserSessionStatus.Expired -> DomainStrings.bridgeExpired
+                BrowserSessionStatus.Denied -> DomainStrings.bridgeDenied
+                else -> DomainStrings.bridgeUnavailable
+            },
+            detail,
+        )
     })
 
 /** 请求已交给浏览器网络层，但没有可确认的业务结果；调用方必须先核对，不能自动重发。 */
-class BrowserMutationUncertain : IllegalStateException("请求可能已生效，但未收到可确认的结果。请先在知乎核对；不会自动重发。")
+class BrowserMutationUncertain(detail: String? = null) : IllegalStateException(
+    browserFailureMessage("请求可能已生效，但未收到可确认的结果。请先在知乎核对；不会自动重发。", detail),
+)
 
-/** 业务桥在提交写入之前拒绝请求；区别于可能已生效的未知结果。 */
+/** 请求桥在提交写入之前拒绝请求；区别于可能已生效的未知结果。 */
 class BrowserBusinessRequestRejected(message: String) : IllegalStateException(message)
-
-internal class BrowserVerificationRequired : DisplayFailure({ AccountStrings.verificationRequiredTitle })
-
-internal val browserRequestOwner = AttributeKey<ZhihuAccountClient>("ZhihuBrowserRequestOwner")
-internal val anonymousBrowserRead = AttributeKey<Unit>("ZhihuAnonymousBrowserRead")
-internal val mobileBrowserRead = AttributeKey<Unit>("ZhihuMobileBrowserRead")
-internal val browserHistoryOwner = AttributeKey<String>("ZhihuBrowserHistoryOwner")
-
-private fun browserProjection(status: Int, body: String, limit: Int): JsonObject {
-    if (status == 200 && body.length <= limit) {
-        (runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject)?.let { return it }
-    }
-    throw BrowserBridgeException(BrowserSessionStatus.Denied)
-}
-
-/** 具名交互只接收脚本投影的单个布尔值，不把上游错误或网页提供的字符串当作授权。 */
-internal fun browserActionFlag(status: Int, body: String, field: String): Boolean = when (browserProjection(status, body, 64).takeIf { it.size == 1 }?.get(field)) {
-    JsonPrimitive(true) -> true
-    JsonPrimitive(false) -> false
-    else -> throw BrowserBridgeException(BrowserSessionStatus.Denied)
-}
-
-private val browserQrDisplayLink = Regex("""https://www\.zhihu\.com/account/scan/login/[A-Za-z0-9_-]{1,256}""")
-
-/** 只交给 UI 可本地绘制的官方链接和状态；附带查询、原始票据或其他响应字段均不通过。 */
-internal fun browserQrProjection(op: String, status: Int, body: String): JsonObject {
-    val data = browserProjection(status, body, if (op == "loginQrStart") 576 else 64)
-    val state = (data["state"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-    val valid = when (op) {
-        "loginQrStart" -> when (state) {
-            "ready" -> {
-                val link = data["link"] as? JsonPrimitive
-                data.size == 2 && link?.isString == true && browserQrDisplayLink.matches(link.content)
-            }
-            "official", "cancelled" -> data.size == 1
-            else -> false
-        }
-        "loginQrPoll" -> data.size == 1 && state in setOf("waiting", "scanned", "confirmed", "expired")
-        else -> false
-    }
-    if (!valid) throw BrowserBridgeException(BrowserSessionStatus.Denied)
-    return data
-}
 
 enum class SessionExpiryPrompt { ACTIVE, SHOWING, DISMISSED }
 
@@ -218,79 +159,15 @@ class ZhihuAccountClient internal constructor(
             aigcVoteEnvironmentDelegate.value
         }
 
-    suspend fun refreshCredentials(force: Boolean = false): Boolean = !accountStore.usesBrowserSession &&
-        accountStore.commentIdentities.withOriginal(accountId) {
-            credentialRefresher.refresh(this, force)
-        }
-
-    private val pendingBrowserVerification = if (accountStore.usesBrowserSession) MutableStateFlow<BrowserVerification?>(null) else null
-    val browserVerification = pendingBrowserVerification?.asStateFlow()
-    private val pendingCommentRestore = MutableStateFlow(false)
-    val browserCommentRestoreRequired: StateFlow<Boolean> = pendingCommentRestore.asStateFlow()
-
-    internal fun reportBrowserCommentRestoreRequired() {
-        if (isCurrent && accountStore.usesBrowserSession) pendingCommentRestore.value = true
-    }
-
-    internal fun clearBrowserCommentRestoreRequired() {
-        if (isCurrent) pendingCommentRestore.value = false
-    }
-
-    /** 操作只属于发出 challenge 的 client 和这一轮验证；URL、session 均由本标签页脚本持有。 */
-    inner class BrowserVerification internal constructor(
-        private val openPage: () -> Boolean,
-        private val checkPage: suspend () -> Boolean,
-    ) {
-        var opened by mutableStateOf(false)
-            private set
-        var checking by mutableStateOf(false)
-            private set
-
-        fun open(): Boolean = sessionLock.withLock {
-            if (!isCurrent || pendingBrowserVerification?.value !== this || checking) return@withLock false
-            openPage().also { if (it) opened = true }
-        }
-
-        suspend fun check(): Boolean {
-            currentCoroutineContext().ensureActive()
-            sessionLock.withLock {
-                if (!isCurrent || pendingBrowserVerification?.value !== this || !opened || checking) return false
-                checking = true
-            }
-            return try {
-                val verified = checkPage()
-                currentCoroutineContext().ensureActive()
-                sessionLock.withLock { verified && isCurrent && pendingBrowserVerification?.compareAndSet(this, null) == true }
-            } finally {
-                sessionLock.withLock { checking = false }
-            }
-        }
-
-        fun dismiss() {
-            pendingBrowserVerification?.compareAndSet(this, null)
-        }
-    }
-
-    internal fun reportBrowserVerification(openPage: () -> Boolean, checkPage: suspend () -> Boolean) = sessionLock.withLock {
-        if (isCurrent) pendingBrowserVerification?.value = BrowserVerification(openPage, checkPage)
-    }
-
-    private fun HttpClientConfig<*>.installBrowserReads(anonymous: Boolean = false, mobile: Boolean = false, verifiedId: String? = null) {
-        followRedirects = false
-        install(ContentNegotiation) { json(ZhihuJson.json) }
-        defaultRequest {
-            attributes.put(browserRequestOwner, this@ZhihuAccountClient)
-            if (anonymous) attributes.put(anonymousBrowserRead, Unit)
-            if (mobile) attributes.put(mobileBrowserRead, Unit)
-            if (verifiedId != null) attributes.put(browserHistoryOwner, verifiedId)
-        }
+    suspend fun refreshCredentials(force: Boolean = false): Boolean = accountStore.commentIdentities.withOriginal(accountId) {
+        credentialRefresher.refresh(this, force)
     }
 
     private val mutableVerificationState = MutableStateFlow(HumanVerificationState())
     val verificationState: StateFlow<HumanVerificationState> = mutableVerificationState.asStateFlow()
 
     fun reportHumanVerification(url: String?, candidateCookies: Map<String, String>? = null) {
-        if (closed.value || accountStore.usesBrowserSession) return
+        if (closed.value) return
         val trusted = resolveVerificationUrl(Url("https://www.zhihu.com/account/unhuman"), url) ?: return
         mutableVerificationState.update {
             if (!closed.value && it.phase == HumanVerificationPhase.ACTIVE) {
@@ -444,10 +321,6 @@ class ZhihuAccountClient internal constructor(
         }
     }
     private val client = HttpClient(engine) {
-        if (accountStore.usesBrowserSession) {
-            installBrowserReads(verifiedId = accountId)
-            return@HttpClient
-        }
         installZhihuCommonClientConfig(
             cookies,
             userAgent,
@@ -580,10 +453,6 @@ class ZhihuAccountClient internal constructor(
 
     private val guestClient = lazy {
         HttpClient(client.engine) {
-            if (accountStore.usesBrowserSession) {
-                installBrowserReads(anonymous = true)
-                return@HttpClient
-            }
             installZhihuCommonClientConfig(
                 cookies,
                 userAgent,
@@ -611,10 +480,6 @@ class ZhihuAccountClient internal constructor(
     }
     private val mobileClient = lazy {
         HttpClient(client.engine) {
-            if (accountStore.usesBrowserSession) {
-                installBrowserReads(mobile = true)
-                return@HttpClient
-            }
             installZhihuCommonClientConfig(
                 cookies,
                 userAgent.ifBlank { DEFAULT_ZHIHU_USER_AGENT },
@@ -630,10 +495,6 @@ class ZhihuAccountClient internal constructor(
     }
     private val guestMobileClient = lazy {
         HttpClient(client.engine) {
-            if (accountStore.usesBrowserSession) {
-                installBrowserReads(anonymous = true, mobile = true)
-                return@HttpClient
-            }
             installZhihuCommonClientConfig(
                 cookies,
                 userAgent.ifBlank { DEFAULT_ZHIHU_USER_AGENT },
@@ -655,7 +516,6 @@ class ZhihuAccountClient internal constructor(
     }
 
     fun save(session: ZhihuAccountSession) = sessionLock.withLock {
-        accountStore.requireNativeAccount()
         check(isCurrent) { "ZhihuAccountClient 已关闭" }
         require(load().hasSameIdentityAs(session)) {
             "ZhihuAccountClient 只能刷新同一账号的 session；切换身份必须替换 client"
@@ -679,13 +539,7 @@ class ZhihuAccountClient internal constructor(
 
     fun httpClient(profile: ZhihuRequestProfile, useCookies: Boolean = true): HttpClient = sessionLock.withLock {
         check(isCurrent) { "ZhihuAccountClient 已关闭" }
-        if (accountStore.usesBrowserSession) {
-            if (profile == ZhihuRequestProfile.Mobile) {
-                if (useCookies) mobileClient.value else guestMobileClient.value
-            } else {
-                if (useCookies) client else guestClient.value
-            }
-        } else if (!load().login && !useCookies) {
+        if (!load().login && !useCookies) {
             if (profile == ZhihuRequestProfile.Mobile) throw ZhihuLoginRequiredException()
             anonymousWebClient.value
         } else if (profile == ZhihuRequestProfile.Mobile) {
@@ -696,13 +550,6 @@ class ZhihuAccountClient internal constructor(
     }
 
     fun mobileHomeFeedHttpClient(useCookies: Boolean = true): HttpClient = httpClient(ZhihuRequestProfile.Mobile, useCookies)
-
-    /** 浏览器私信只交结构化业务值；加密、签名和凭据归具名请求桥。 */
-    suspend fun sendBrowserMessage(receiverId: String, content: String): String {
-        check(isCurrent) { "账号客户端已失效" }
-        val bridge = accountStore.engine as? BrowserAccountEngine ?: error("当前账号不是浏览器会话")
-        return bridge.sendMessage(this, receiverId, content)
-    }
 
     /** 导出等跨多个请求的操作属于当前 client；切号关闭时取消整条流水线。 */
     internal suspend fun <T> withCurrentOwnerOperation(block: suspend () -> T): T = coroutineScope {
@@ -738,7 +585,7 @@ class ZhihuAccountClient internal constructor(
         useCookies: Boolean,
         block: suspend HttpRequestBuilder.() -> Unit,
     ): HttpResponse {
-        val anonymous = !accountStore.usesBrowserSession && !load().login && !useCookies
+        val anonymous = !load().login && !useCookies
         val transport = httpClient(profile, useCookies)
         val job = currentCoroutineContext().job
         sessionLock.withLock {
@@ -752,7 +599,6 @@ class ZhihuAccountClient internal constructor(
                 this.method = method
                 block()
                 currentCoroutineContext().ensureActive()
-                if (accountStore.usesBrowserSession) return@request
                 val snapshot = if (anonymous) {
                     anonymousCookieStorage.get(this.url.build()).associate { it.name to it.value }
                 } else {
@@ -815,10 +661,6 @@ class ZhihuAccountClient internal constructor(
     suspend fun delete(url: String, profile: ZhihuRequestProfile = ZhihuRequestProfile.Web, block: suspend HttpRequestBuilder.() -> Unit = {}): HttpResponse = request(url, HttpMethod.Delete, profile, block = block)
 
     suspend fun refreshAndSaveProfile(): ZhihuAccountSession? {
-        if (accountStore.usesBrowserSession) {
-            if (!isCurrent) throw CancellationException("账号客户端已关闭")
-            return if (accountStore.refreshBrowserSession() == BrowserSessionStatus.Authenticated) accountStore.session else null
-        }
         val current = load()
         val refreshed = fetchVerifiedZhihuSession(client, current.cookies, current.userAgent) ?: return null
         return sessionLock.withLock {
@@ -842,7 +684,6 @@ class ZhihuAccountClient internal constructor(
 
     override fun close() = sessionLock.withLock {
         if (!closed.compareAndSet(false, true)) return@withLock
-        pendingBrowserVerification?.value = null
         mutableExpiryPrompt.value = SessionExpiryState(SessionExpiryPrompt.DISMISSED)
         mutableLoginPrompt.value = SessionExpiryPrompt.DISMISSED
         mutableVerificationState.value = HumanVerificationState(HumanVerificationPhase.DISMISSED)
@@ -851,7 +692,7 @@ class ZhihuAccountClient internal constructor(
         activeRequests.clear()
         anonymousCookies.clear()
         if (aigcVoteEnvironmentDelegate.isInitialized()) aigcVoteEnvironmentDelegate.value.close()
-        if (accountStore.usesBrowserSession) {
+        if (accountStore.isBrowserPlatform) {
             client.coroutineContext.job.cancel()
             if (guestClient.isInitialized()) {
                 guestClient.value.coroutineContext.job
@@ -881,6 +722,7 @@ class ZhihuAccountClient internal constructor(
 class ZhihuAccountStore(
     repository: ZhihuAccountRepository?,
     engine: HttpClientEngine? = null,
+    val isBrowserPlatform: Boolean = repository == null,
 ) : AutoCloseable {
     internal val sessionLock = reentrantLock()
 
@@ -924,19 +766,14 @@ class ZhihuAccountStore(
 
     // 传入 engine 即移交所有权；会话只借用，换账号不关闭，store 统一释放。
     val engine: HttpClientEngine = engine ?: accountHttpClientEngineFactory.create()
-    val usesBrowserSession: Boolean = this.engine is BrowserAccountEngine
     internal val accountState = try {
-        require((repository == null) == usesBrowserSession) { "浏览器会话不能绑定本地账号文件" }
-        ZhihuAccountState(repository)
+        ZhihuAccountState(repository, ::reloadAccounts)
     } catch (error: Throwable) {
         runCatching { this.engine.close() }.exceptionOrNull()?.let { if (it !== error) error.addSuppressed(it) }
         throw error
     }
 
-    val http403Log = Http403Log(repository?.let { Path(it.directory, "network-diagnostics", "http403.json") })
-    private val browserProbe = Mutex()
-    private val mutableBrowserStatus = MutableStateFlow(BrowserSessionStatus.Unchecked)
-    val browserSessionStatus: StateFlow<BrowserSessionStatus> = mutableBrowserStatus.asStateFlow()
+    val http403Log = Http403Log(repository?.directory?.let { Path(it, "network-diagnostics", "http403.json") })
     private val pendingLoginSuccess = MutableStateFlow<LoginSuccessReceipt?>(null)
     val loginSuccessReceipt: StateFlow<LoginSuccessReceipt?> = pendingLoginSuccess.asStateFlow()
 
@@ -969,56 +806,23 @@ class ZhihuAccountStore(
     val client: ZhihuAccountClient
         get() = sessionLock.withLock { mutableClient }
 
-    /** 只有经本标签页授权的 /me 能建立浏览器身份；账号文件、网页声明和旧会话均不能替代。 */
-    suspend fun refreshBrowserSession(expectedAccountId: String? = null): BrowserSessionStatus = browserProbe.withLock {
-        check(usesBrowserSession && !closed.value) { "没有可用的浏览器账号会话" }
-        val owner = client
-        var profile: ZhihuAccountProfileSnapshot? = null
-        val result = try {
-            val response = owner.httpClient().get(ZHIHU_ME_URL)
-            if (response.status == HttpStatusCode.OK) {
-                profile = ZhihuJson
-                    .decodeJson<ZhihuAccountProfileSnapshot>(ZhihuJson.json.parseToJsonElement(response.bodyAsText()))
-                    .takeIf { it.id.isNotBlank() && it.name.isNotBlank() && !it.id.all { c -> c == '0' } }
-                if (profile != null && (expectedAccountId == null || profile.id == expectedAccountId)) BrowserSessionStatus.Authenticated else BrowserSessionStatus.Denied
-            } else {
-                BrowserSessionStatus.Unavailable
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: BrowserVerificationRequired) {
-            currentCoroutineContext().ensureActive()
-            if (!owner.isCurrent) throw CancellationException("浏览器账号状态检查已取消")
-            // 验证不是 /me 身份结果：不宣布登录成功，也不把已验证账号换成访客。
-            return@withLock BrowserSessionStatus.Unavailable
-        } catch (e: BrowserBridgeException) {
-            e.status
-        } catch (_: Exception) {
-            BrowserSessionStatus.Unavailable
-        }
-        currentCoroutineContext().ensureActive()
-        sessionLock.withLock {
-            if (!owner.isCurrent || closed.value) throw CancellationException("浏览器账号状态检查已取消")
-            val status = if (result == BrowserSessionStatus.Guest && (session.login || mutableBrowserStatus.value == BrowserSessionStatus.Expired)) {
-                BrowserSessionStatus.Expired
-            } else {
-                result
-            }
-            // 请求失败不等于退出登录；只有 /me 确认身份或明确失效才更换账号所有者。
-            if (status == BrowserSessionStatus.Authenticated || status == BrowserSessionStatus.Guest || status == BrowserSessionStatus.Expired) {
-                if (session.profile?.id != profile?.id) {
-                    replaceClient { accountState.setBrowserProfile(profile) }
-                } else if (session.profile != profile) {
-                    accountState.setBrowserProfile(profile)
-                }
-            }
-            mutableBrowserStatus.value = status
-            status
+    private var accountStorageObserver: AutoCloseable? = null
+
+    init {
+        try {
+            accountStorageObserver = repository?.observeChanges(::reloadAccounts)
+        } catch (error: Throwable) {
+            runCatching { close() }.exceptionOrNull()?.let { if (it !== error) error.addSuppressed(it) }
+            throw error
         }
     }
 
-    internal fun requireNativeAccount() {
-        if (usesBrowserSession) throw BrowserBridgeException(BrowserSessionStatus.Denied)
+    private fun reloadAccounts(): Unit = sessionLock.withLock {
+        if (closed.value) return@withLock
+        replaceClient(external = true) {
+            credentialRefreshers.clear()
+            accountState.reload()
+        }
     }
 
     fun save(session: ZhihuAccountSession) = sessionLock.withLock {
@@ -1031,33 +835,22 @@ class ZhihuAccountStore(
     }
 
     fun replaceSession(session: ZhihuAccountSession) = sessionLock.withLock {
-        requireNativeAccount()
         replaceClient {
             accountState.saveCurrent(session, reauthenticated = true)
             credentialRefreshers.remove(accountState.value.activeAccountId)
         }
     }
 
-    /** 浏览器只撤本应用授权；官网会话与其 Cookie 仍由浏览器管理。 */
     suspend fun signOut(owner: ZhihuAccountClient): Boolean {
         if (!owner.isCurrent || client !== owner || owner.verificationState.value.blocksSessionChange) return false
-        if (!usesBrowserSession) return sessionLock.withLock {
+        return sessionLock.withLock {
             if (mutableClient !== owner || owner.verificationState.value.blocksSessionChange) return@withLock false
             clear()
-            true
-        }
-        (engine as BrowserAccountEngine).revokeSession(owner)
-        currentCoroutineContext().ensureActive()
-        return sessionLock.withLock {
-            if (closed.value || mutableClient !== owner) return@withLock false
-            replaceClient { accountState.setBrowserProfile(null) }
-            mutableBrowserStatus.value = BrowserSessionStatus.Guest
             true
         }
     }
 
     fun clear() = sessionLock.withLock {
-        requireNativeAccount()
         val removedId = accountState.value.activeAccountId
         replaceClient { accountState.removeCurrent() }
         credentialRefreshers.remove(removedId)
@@ -1065,7 +858,6 @@ class ZhihuAccountStore(
     }
 
     suspend fun switchAccount(id: String): Boolean {
-        requireNativeAccount()
         val owner = mutableClient
         if (owner.verificationState.value.blocksSessionChange) return false
         if (id == accountState.value.activeAccountId) return true
@@ -1095,7 +887,6 @@ class ZhihuAccountStore(
     }
 
     fun removeAccount(id: String) = sessionLock.withLock {
-        requireNativeAccount()
         check(!closed.value) { "ZhihuAccountStore 已关闭" }
         commentIdentities.checkCanChangeAccounts()
         credentialRefreshers.remove(id)
@@ -1109,7 +900,6 @@ class ZhihuAccountStore(
 
     /** owner 必须来自登录交互开始时；迟到的扫码或网页回调不能借用新会话提交。 */
     suspend fun login(owner: ZhihuAccountClient, cookies: MutableMap<String, String>): Boolean {
-        requireNativeAccount()
         val userAgent = sessionLock.withLock {
             if (!canCompleteLogin(owner)) return false
             session.userAgent
@@ -1128,7 +918,6 @@ class ZhihuAccountStore(
     }
 
     suspend fun login(owner: ZhihuAccountClient, token: ZhihuMobileLoginToken): Boolean {
-        requireNativeAccount()
         val userAgent = sessionLock.withLock {
             if (!canCompleteLogin(owner)) return false
             session.userAgent
@@ -1154,59 +943,12 @@ class ZhihuAccountStore(
     private fun canCompleteLogin(owner: ZhihuAccountClient): Boolean = !closed.value &&
         mutableClient === owner && owner.isCurrent && !owner.verificationState.value.blocksSessionChange
 
-    suspend fun sendBrowserCommentAs(owner: ZhihuAccountClient, sender: CommentSender, url: String, body: JsonObject): BrowserCommentSendResult {
-        val bridge = engine as? BrowserAccountEngine ?: throw BrowserBridgeException(BrowserSessionStatus.Denied)
-        if (client !== owner || !owner.isCurrent || sender.sourceId != accountsState.value.activeAccountId) {
-            throw DisplayFailure { DomainStrings.accountChangedOrVerify }
-        }
-        if (owner.browserCommentRestoreRequired.value) throw DisplayFailure { DomainStrings.identityRestoreInProgress }
-        val result = bridge.sendCommentAs(owner, sender, url, body)
-        if (!result.restored) owner.reportBrowserCommentRestoreRequired()
-        return result
-    }
-
-    suspend fun restoreBrowserCommentIdentity(owner: ZhihuAccountClient): Boolean {
-        val bridge = engine as? BrowserAccountEngine ?: throw BrowserBridgeException(BrowserSessionStatus.Denied)
-        if (client !== owner || !owner.isCurrent) return false
-        if (!owner.browserCommentRestoreRequired.value) return true
-        val restored = bridge.restoreCommentIdentity(owner)
-        if (!restored || client !== owner || !owner.isCurrent) return false
-        owner.clearBrowserCommentRestoreRequired()
-        return true
-    }
-
-    suspend fun browserIdentityAccounts(owner: ZhihuAccountClient): List<ZhihuIdentityAccount> {
-        val bridge = engine as? BrowserAccountEngine ?: throw BrowserBridgeException(BrowserSessionStatus.Denied)
-        if (client !== owner || !owner.isCurrent) throw DisplayFailure { DomainStrings.accountChangedOrVerify }
-        if (owner.browserCommentRestoreRequired.value) throw DisplayFailure { DomainStrings.identityRestoreInProgress }
-        val accounts = bridge.identityAccounts(owner)
-        if (client !== owner || !owner.isCurrent) throw DisplayFailure { DomainStrings.accountChangedOrVerify }
-        return accounts
-    }
-
-    /** 桥内完成签发和双域核身；公共会话只接收经过 /me 复核的资料，不接触新凭据。 */
-    suspend fun changeBrowserIdentity(owner: ZhihuAccountClient, targetUserId: String?): ZhihuIdentityChangeResult {
-        val bridge = engine as? BrowserAccountEngine ?: throw BrowserBridgeException(BrowserSessionStatus.Denied)
-        if (client !== owner || !owner.isCurrent) throw DisplayFailure { DomainStrings.accountChangedOrVerify }
-        if (owner.browserCommentRestoreRequired.value) throw DisplayFailure { DomainStrings.identityRestoreInProgress }
-        if (!bridge.changeIdentity(owner, targetUserId)) throw BrowserBridgeException(BrowserSessionStatus.Denied)
-        if (client !== owner || !owner.isCurrent) throw DisplayFailure { DomainStrings.accountChangedOrVerify }
-        if (refreshBrowserSession(targetUserId) != BrowserSessionStatus.Authenticated) throw DisplayFailure { DomainStrings.serverAccountMismatch }
-        val verified = session
-        val profile = verified.profile ?: throw DisplayFailure { DomainStrings.serverProfileIncomplete }
-        return ZhihuIdentityChangeResult(
-            ZhihuIdentityAccount(profile.id, profile.urlToken, profile.name, profile.avatarUrl, isActive = true),
-            verified,
-        )
-    }
-
     suspend fun completeIdentityChange(
         owner: ZhihuAccountClient,
         oldSession: ZhihuAccountSession,
         body: String,
         expectedAccountId: String? = null,
     ): ZhihuIdentityChangeResult {
-        requireNativeAccount()
         sessionLock.withLock {
             if (client !== owner || !owner.isCurrent || owner.verificationState.value.blocksSessionChange) throw DisplayFailure { DomainStrings.accountChangedOrVerify }
         }
@@ -1333,18 +1075,24 @@ class ZhihuAccountStore(
         }
     }
 
-    private fun replaceClient(updateAccounts: () -> Unit) = sessionLock.withLock {
+    private fun replaceClient(external: Boolean = false, updateAccounts: () -> Unit) = sessionLock.withLock {
         check(!closed.value) { "ZhihuAccountStore 已关闭" }
-        if (mutableClient.verificationState.value.blocksSessionChange) throw DisplayFailure { DomainStrings.verifyBeforeSwitch }
-        commentIdentities.checkCanChangeAccounts()
-        // 先使旧 client 失效，再发布新会话；否则关闭前完成的旧响应可能写入新账号。
+        if (!external) {
+            if (mutableClient.verificationState.value.blocksSessionChange) throw DisplayFailure { DomainStrings.verifyBeforeSwitch }
+            commentIdentities.checkCanChangeAccounts()
+        }
+        // 先使旧 client 失效，再发布新会话；外部退出不能被本页验证流程阻塞。
         pendingLoginSuccess.value = null
-        mutableClient.close()
+        val previous = mutableClient
+        previous.close()
         try {
             updateAccounts()
+        } catch (error: Throwable) {
+            if (external) runCatching { close() }.exceptionOrNull()?.let { if (it !== error) error.addSuppressed(it) }
+            throw error
         } finally {
-            // 持久化失败时 state 仍是原账号，也要恢复一个可用 client，不能留下已关闭实例。
-            mutableClient = ZhihuAccountClient(this, engine, http403Log)
+            // 本地保存失败恢复原账号；外部读取失败保持关闭，冲突重载已换好的 client 不再重建。
+            if (!closed.value && mutableClient === previous) mutableClient = ZhihuAccountClient(this, engine, http403Log)
         }
     }
 
@@ -1353,10 +1101,13 @@ class ZhihuAccountStore(
         notificationReadAllObservers.clear()
         credentialRefreshers.clear()
         pendingLoginSuccess.value = null
+        val observerError = runCatching { accountStorageObserver?.close() }.exceptionOrNull()
+        accountStorageObserver = null
         val clientError = runCatching { mutableClient.close() }.exceptionOrNull()
         val engineError = runCatching { engine.close() }.exceptionOrNull()
-        val error = clientError ?: engineError
+        val error = observerError ?: clientError ?: engineError
         if (error != null) {
+            if (clientError != null && clientError !== error) error.addSuppressed(clientError)
             if (engineError != null && engineError !== error) error.addSuppressed(engineError)
             throw error
         }
@@ -1365,19 +1116,14 @@ class ZhihuAccountStore(
 
 internal class ZhihuAccountState(
     private val repository: ZhihuAccountRepository?,
+    private val onStorageChanged: () -> Unit,
 ) {
     val state = MutableStateFlow(repository?.loadAccounts() ?: ZhihuAccounts())
     val value: ZhihuAccounts
         get() = state.value
 
-    fun setBrowserProfile(profile: ZhihuAccountProfileSnapshot?) {
-        check(repository == null)
-        state.value = if (profile == null) {
-            ZhihuAccounts()
-        } else {
-            val session = ZhihuAccountSession(login = true, username = profile.name, profile = profile, userAgent = "")
-            ZhihuAccounts(profile.id, listOf(ZhihuSavedAccount(profile.id, session)))
-        }
+    fun reload() {
+        state.value = repository?.loadAccounts() ?: ZhihuAccounts()
     }
 
     fun saveCurrent(session: ZhihuAccountSession, reauthenticated: Boolean = false) {
@@ -1455,11 +1201,17 @@ internal class ZhihuAccountState(
     }
 
     private fun persist(accounts: ZhihuAccounts) {
-        val repository = checkNotNull(repository) { "浏览器不保存本地账号" }
-        if (accounts.accounts.isEmpty() && accounts.guestCookies.isEmpty()) {
-            repository.clear()
-        } else {
-            repository.saveAccounts(accounts)
+        try {
+            if (repository != null) {
+                if (accounts.accounts.isEmpty() && accounts.guestCookies.isEmpty()) {
+                    repository.clear()
+                } else {
+                    repository.saveAccounts(accounts)
+                }
+            }
+        } catch (error: ZhihuAccountStorageChangedException) {
+            onStorageChanged()
+            throw error
         }
         state.value = accounts
     }
@@ -1470,11 +1222,8 @@ fun createAccountHttpClient(
     userAgent: String,
     engine: HttpClientEngine,
     onFailure: suspend (HttpFailureRecord) -> Unit = {},
-): HttpClient {
-    if (engine is BrowserAccountEngine) throw BrowserBridgeException(BrowserSessionStatus.Denied)
-    return HttpClient(engine) {
-        installZhihuCommonClientConfig(cookies, userAgent, onFailure = onFailure)
-    }
+): HttpClient = HttpClient(engine) {
+    installZhihuCommonClientConfig(cookies, userAgent, onFailure = onFailure)
 }
 
 internal val ZhihuAccountSession.canRenewCredentials: Boolean

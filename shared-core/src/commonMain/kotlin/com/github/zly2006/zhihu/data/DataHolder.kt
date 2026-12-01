@@ -548,7 +548,7 @@ object DataHolder {
     @SerialName("image")
     data class ThumbnailRich(
         val url: String,
-        val token: String,
+        val token: String? = null,
         val width: Int,
         val height: Int,
     ) : Thumbnail

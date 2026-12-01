@@ -30,7 +30,6 @@ import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -61,6 +61,7 @@ import com.github.zly2006.zhihu.data.LocalHistoryStorage
 import com.github.zly2006.zhihu.data.isZhihuRequestHost
 import com.github.zly2006.zhihu.data.redactDiagnosticText
 import com.github.zly2006.zhihu.i18n.AppLocale
+import com.github.zly2006.zhihu.i18n.DomainStrings
 import com.github.zly2006.zhihu.i18n.HostStrings
 import com.github.zly2006.zhihu.navigation.AppNavHost
 import com.github.zly2006.zhihu.navigation.MainTabs
@@ -74,9 +75,10 @@ import com.github.zly2006.zhihu.nlp.NLPService
 import com.github.zly2006.zhihu.nlp.NlpServiceKeywordSemanticMatcher
 import com.github.zly2006.zhihu.nlp.SentenceEmbeddingManager
 import com.github.zly2006.zhihu.notification.androidSystemNotifications
+import com.github.zly2006.zhihu.platform.AndroidWindowMessageSink
 import com.github.zly2006.zhihu.platform.androidSettingsStore
-import com.github.zly2006.zhihu.platform.androidUserMessageSink
 import com.github.zly2006.zhihu.platform.applySavedAppLanguage
+import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.ContentReadingService
 import com.github.zly2006.zhihu.theme.ZhihuTheme
 import com.github.zly2006.zhihu.ui.AndroidArticleNavigationHandoff
@@ -89,6 +91,7 @@ import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnCommand
 import com.github.zly2006.zhihu.ui.components.PageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
+import com.github.zly2006.zhihu.ui.components.WindowUserMessageHost
 import com.github.zly2006.zhihu.ui.components.getHighestQualityVideoUrl
 import com.github.zly2006.zhihu.ui.rememberZhihuMainTabsState
 import com.github.zly2006.zhihu.ui.subscreens.PREF_VOLUME_KEY_PAGE_TURN
@@ -107,11 +110,13 @@ import com.github.zly2006.zhihu.viewmodel.filter.getContentFilterDatabase
 import io.ktor.client.HttpClient
 import io.ktor.http.Url
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Coil 从 applicationContext 读取 factory，确保首次图片请求早于 Activity 创建时也使用应用配置。 */
 open class ZhihuApplication :
@@ -197,15 +202,16 @@ class MainActivity : ComponentActivity() {
         internal set
     private lateinit var continuousUsageReminderManager: ContinuousUsageReminderManager
     private val pageTurnDispatcher = PageTurnDispatcher()
+    private val userMessages by lazy { AndroidWindowMessageSink(applicationContext) }
     private val navigationCoordinator = ZhihuMainNavigationCoordinator(
         mainHost = { navHost },
         tabs = { tabsState },
-        showMessage = { androidUserMessageSink(this).showShortMessage(it) },
+        showMessage = { userMessages.showShortMessage(it) },
         openVideo = { route, contentId, contentType ->
-            CoroutineScope(Dispatchers.Main).launch {
+            lifecycleScope.launch {
                 val videoUrl = getHighestQualityVideoUrl(this@MainActivity, httpClient, route.id.toString(), contentId, contentType)
                 if (videoUrl == null) {
-                    androidUserMessageSink(this@MainActivity).showShortMessage(HostStrings.videoLinkFailed)
+                    userMessages.showShortMessage(HostStrings.videoLinkFailed)
                     return@launch
                 }
                 startActivity(
@@ -216,7 +222,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
         },
-        onRouteAccepted = { history.add(it) },
+        onRouteAccepted = { destination ->
+            lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    history.add(destination)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    userMessages.showShortMessage(DomainStrings.historySaveFailed)
+                }
+            }
+        },
     )
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -246,8 +262,10 @@ class MainActivity : ComponentActivity() {
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (androidZhihuAccountStore(this@MainActivity).client === accountClient) {
-                    androidUserMessageSink(this@MainActivity).showLongMessage(HostStrings.refreshLoginFailed)
+                withContext(Dispatchers.Main.immediate) {
+                    if (androidZhihuAccountStore(this@MainActivity).client === accountClient) {
+                        userMessages.showLongMessage(HostStrings.refreshLoginFailed)
+                    }
                 }
             }
         }
@@ -277,15 +295,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             navHost = rememberAppNavHost(MainTabs)
             tabsState = rememberZhihuMainTabsState()
-            LaunchedEffect(navHost) {
-                if (intent.data != null || androidSystemNotifications(this@MainActivity).handles(intent)) handleIntentData(intent)
-            }
             ZhihuTheme {
                 CompositionLocalProvider(
                     LocalZhihuAccountStore provides androidZhihuAccountStore(this@MainActivity),
                     LocalPageTurnDispatcher provides pageTurnDispatcher,
                 ) {
-                    Box(Modifier.semantics { testTagsAsResourceId = true }) {
+                    WindowUserMessageHost(modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+                        val messages = rememberUserMessageSink()
+                        LifecycleStartEffect(messages) {
+                            val binding = userMessages.bind(messages)
+                            onStopOrDispose { binding.close() }
+                        }
+                        LaunchedEffect(navHost) {
+                            if (intent.data != null || androidSystemNotifications(this@MainActivity).handles(intent)) handleIntentData(intent)
+                        }
                         AndroidZhihuMain(navHost = navHost)
                         PageTurnFab(dispatcher = pageTurnDispatcher)
                         unsupportedLinkUrl.value?.let { url ->
@@ -421,7 +444,7 @@ class MainActivity : ComponentActivity() {
                 notifications.consumeClick(incomingIntent) { navigate(it, popup = true) }
             }.getOrDefault(false)
             if (hasPayload && !consumed) {
-                androidUserMessageSink(this).showShortMessage(HostStrings.notificationExpired)
+                userMessages.showShortMessage(HostStrings.notificationExpired)
             }
             return true
         }

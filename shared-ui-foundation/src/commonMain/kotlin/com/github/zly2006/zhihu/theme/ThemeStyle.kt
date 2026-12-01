@@ -46,7 +46,7 @@ enum class MiuixStyle(
     ;
 
     companion object {
-        val Default: MiuixStyle = HYPEROS_3
+        val Default: MiuixStyle = HYPEROS_4
 
         fun fromName(name: String?): MiuixStyle = entries.firstOrNull { it.name == name } ?: Default
     }

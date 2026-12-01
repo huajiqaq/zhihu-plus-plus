@@ -134,7 +134,7 @@ internal suspend fun exportAndroidArticlePdf(
                 if (primary != null) primary.addSuppressed(cleanup)
                 else if (result is ArticleExportResult.Completed) {
                     AppLog.e("ArticlePdfExport", "Print completed but cleanup failed", cleanup)
-                    result = ArticleExportResult.Completed("${(result as ArticleExportResult.Completed).completionMessage}\n${DomainStrings.exportCleanupFailed}")
+                    result = ArticleExportResult.Completed("${result.completionMessage}\n${DomainStrings.exportCleanupFailed}")
                 } else throw cleanup
             }
         }

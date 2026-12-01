@@ -17,14 +17,12 @@
 
 package com.github.zly2006.zhihu.platform
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
@@ -57,8 +55,8 @@ import com.github.zly2006.zhihu.navigation.isWebPageUrl
 import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppSpinner
-import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
+import com.github.zly2006.zhihu.ui.components.ImagePreviewIconButton
+import com.github.zly2006.zhihu.ui.components.ImagePreviewToolbar
 import com.github.zly2006.zhihu.ui.components.AppWindowDialog
 import com.github.zly2006.zhihu.ui.components.OpenImagePreviewContent
 import com.github.zly2006.zhihu.ui.components.rememberNavEntryOnTop
@@ -92,6 +90,7 @@ internal fun rememberComposeImageGalleryOpener(): ImageGalleryOpener {
     val onTop = rememberNavEntryOnTop()
     if (onTop) selection?.let { request ->
         AppWindowDialog(onDismissRequest = { selection = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            var viewport by remember(request) { mutableStateOf(IntSize.Zero) }
             OpenImagePreviewContent(
                 urls = request.urls,
                 initialIndex = request.index,
@@ -99,9 +98,31 @@ internal fun rememberComposeImageGalleryOpener(): ImageGalleryOpener {
                 onOpenInBrowser = rememberSystemUrlOpener()::invoke,
                 showControls = true,
                 onCurrentPageChange = { request.index = it },
+                imageControls = { url ->
+                    val image = remember(request, url) { request.transforms.getOrPut(url) { GalleryTransform() } }
+                    ImagePreviewToolbar(Modifier.align(Alignment.TopCenter)) {
+                        ImagePreviewIconButton(
+                            Icons.Default.ZoomOut,
+                            WidgetsStrings.zoomOut,
+                            onClick = { image.zoomTo(image.scale / 1.5f, viewport) },
+                            enabled = image.scale > 1f,
+                        )
+                        ImagePreviewIconButton(
+                            Icons.Default.RestartAlt,
+                            WidgetsStrings.resetZoom,
+                            onClick = { image.zoomTo(1f, viewport) },
+                            enabled = image.scale > 1f,
+                        )
+                        ImagePreviewIconButton(
+                            Icons.Default.ZoomIn,
+                            WidgetsStrings.zoomIn,
+                            onClick = { image.zoomTo(image.scale * 1.5f, viewport) },
+                            enabled = image.scale < 5f,
+                        )
+                    }
+                },
             ) { url, onDismiss, onLongClick, onPageSwipeEnabledChange ->
                 val image = remember(request, url) { request.transforms.getOrPut(url) { GalleryTransform() } }
-                var viewport by remember(url) { mutableStateOf(IntSize.Zero) }
                 var attempt by remember(url) { mutableIntStateOf(0) }
                 var loading by remember(url, attempt) { mutableStateOf(true) }
                 var failed by remember(url, attempt) { mutableStateOf(false) }
@@ -137,17 +158,6 @@ internal fun rememberComposeImageGalleryOpener(): ImageGalleryOpener {
                     if (failed) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(AppDimens.Space12)) {
                         Text(WidgetsStrings.imageLoadFailed, color = Color.White)
                         AppButton(text = WidgetsStrings.retry, onClick = { attempt++ })
-                    }
-                    Row(Modifier.align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.6f))) {
-                        AppIconButton(onClick = { zoomTo(image.scale / 1.5f) }, enabled = image.scale > 1f) {
-                            AppIcon(Icons.Default.ZoomOut, WidgetsStrings.zoomOut, tint = Color.White)
-                        }
-                        AppIconButton(onClick = { zoomTo(1f) }, enabled = image.scale > 1f) {
-                            AppIcon(Icons.Default.RestartAlt, WidgetsStrings.resetZoom, tint = Color.White)
-                        }
-                        AppIconButton(onClick = { zoomTo(image.scale * 1.5f) }, enabled = image.scale < 5f) {
-                            AppIcon(Icons.Default.ZoomIn, WidgetsStrings.zoomIn, tint = Color.White)
-                        }
                     }
                 }
             }

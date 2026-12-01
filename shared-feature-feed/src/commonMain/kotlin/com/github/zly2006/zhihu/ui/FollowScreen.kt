@@ -19,11 +19,11 @@ package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,9 +41,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -69,6 +69,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -91,6 +92,7 @@ import com.github.zly2006.zhihu.platform.UserMessageDuration
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.RegisterReadingQueueSource
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.components.AppBadge
 import com.github.zly2006.zhihu.ui.components.AppBottomSheet
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
@@ -105,11 +107,14 @@ import com.github.zly2006.zhihu.ui.components.FeedCard
 import com.github.zly2006.zhihu.ui.components.FeedPullToRefresh
 import com.github.zly2006.zhihu.ui.components.NoOpPagerNestedScrollConnection
 import com.github.zly2006.zhihu.ui.components.PaginatedList
+import com.github.zly2006.zhihu.ui.components.RefreshShortcutScope
 import com.github.zly2006.zhihu.ui.components.SettingItem
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
 import com.github.zly2006.zhihu.ui.components.rememberNestedHorizontalPagerConnection
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.usesFeedCards
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 import com.github.zly2006.zhihu.viewmodel.feed.BaseFeedViewModel
 import com.github.zly2006.zhihu.viewmodel.feed.FollowPinViewModel
@@ -226,14 +231,16 @@ fun FollowScreen(
                 ) + overlayPadding + AppDimens.Space8,
             )
             key(if (page == 2) pinOwner else page) {
-                FollowFeedScreen(
-                    page = page,
-                    pinOwner = pinOwner,
-                    pinListState = pinListState,
-                    scrollToTopTrigger = scrollToTopTrigger,
-                    isActive = isFollowPageTurnTargetActive(isActive, pagerState.currentPage, page),
-                    contentPadding = contentPadding,
-                )
+                RefreshShortcutScope(active = { isActive && !pagerState.isScrollInProgress && pagerState.currentPage == page }) {
+                    FollowFeedScreen(
+                        page = page,
+                        pinOwner = pinOwner,
+                        pinListState = pinListState,
+                        scrollToTopTrigger = scrollToTopTrigger,
+                        isActive = isFollowPageTurnTargetActive(isActive, pagerState.currentPage, page),
+                        contentPadding = contentPadding,
+                    )
+                }
             }
         }
     }
@@ -328,10 +335,24 @@ fun FollowingUsersRow(
     LaunchedEffect(isActive, refreshing) {
         if (isActive && model.errorMessage == null && (refreshing || model.users.isEmpty())) model.load(environment)
     }
-    Column(Modifier.fillMaxWidth()) {
-        SettingItem(
-            title = { Text(FeedStrings.recentActivity, style = skin.footnote1, color = skin.onSurface) },
-            description = {
+    val useCards = usesFeedCards()
+    val isMiuix = settingSkinIsMiuix()
+    val bandColor = if (isMiuix) skin.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
+    val gutter = AppDimens.FeedCardContentHorizontalPadding +
+        if (isMiuix) AppDimens.FeedCardHorizontalPaddingMiuix else AppDimens.FeedCardHorizontalPaddingM3e
+    Column(
+        Modifier.fillMaxWidth().then(if (useCards) Modifier.background(bandColor) else Modifier),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = gutter, vertical = AppDimens.Space8)
+                .testTag("following_users_status"),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppDimens.ContentMetadataSpacing)) {
+                Text(FeedStrings.recentActivity, style = skin.footnote1, color = skin.onSurface, modifier = Modifier.semantics { heading() })
                 Text(
                     when {
                         model.users.isNotEmpty() -> FeedStrings.followedPeopleActivity(model.users.size)
@@ -342,34 +363,34 @@ fun FollowingUsersRow(
                     style = skin.footnote2,
                     color = skin.onSurfaceVariantSummary,
                 )
-            },
-            endAction = {
-                if (model.isLoading) {
-                    AppSpinner(size = AppDimens.InlineSpinnerSize)
-                } else {
-                    AppTextButton(
-                        text = if (model.errorMessage != null) FeedStrings.retry else FeedStrings.refresh,
-                        onClick = { model.load(environment) },
-                        modifier = Modifier.testTag("following_users_retry"),
-                    )
-                }
-            },
-            modifier = Modifier.testTag("following_users_status"),
-        )
+            }
+            if (model.isLoading) {
+                AppSpinner(size = AppDimens.InlineSpinnerSize)
+            } else {
+                AppTextButton(
+                    text = if (model.errorMessage != null) FeedStrings.retry else FeedStrings.refresh,
+                    onClick = { model.load(environment) },
+                    modifier = Modifier.testTag("following_users_retry"),
+                )
+            }
+        }
         model.errorMessage?.let { error ->
             Text(
                 error,
                 style = skin.footnote2,
                 color = skin.error,
-                modifier = Modifier.padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4),
+                modifier = Modifier.padding(horizontal = gutter, vertical = AppDimens.Space4),
             )
         }
         if (model.users.isNotEmpty()) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemWidth = (maxWidth / 4).coerceIn(AppDimens.Space80, AppDimens.Space120)
                 LazyRow(
-                    modifier = Modifier.testTag(FOLLOWING_USERS_ROW_TAG).nestedScroll(FollowingUsersHorizontalBoundary),
-                    contentPadding = PaddingValues(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space8),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(FOLLOWING_USERS_ROW_TAG)
+                        .nestedScroll(FollowingUsersHorizontalBoundary),
+                    contentPadding = PaddingValues(horizontal = gutter, vertical = AppDimens.Space8),
                     horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
                 ) {
                     items(model.users, key = { it.actor.id }) { user ->
@@ -380,11 +401,11 @@ fun FollowingUsersRow(
                                 .testTag("following_users_item_${user.actor.id}")
                                 .semantics {
                                     stateDescription = if (user.unreadCount > 0) FeedStrings.unreadActivity(user.unreadCount) else FeedStrings.activityRead
-                                }.clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                }.contentClickable {
                                     sheetActorId = user.actor.id
                                 }.padding(vertical = AppDimens.Space4),
                         ) {
-                            BadgedBox(badge = { if (user.unreadCount > 0) Badge() }) {
+                            BadgedBox(badge = { if (user.unreadCount > 0) AppBadge() }) {
                                 AsyncImage(
                                     model = user.actor.avatarUrl,
                                     contentDescription = null,
@@ -405,6 +426,9 @@ fun FollowingUsersRow(
                     }
                 }
             }
+        }
+        if (!useCards) {
+            HorizontalDivider(thickness = AppDimens.DividerThickness, color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -556,15 +580,17 @@ private fun FollowFeedScreen(
         FeedPullToRefresh(
             viewModel,
             environment,
-            padding = PaddingValues(top = contentPadding.calculateTopPadding()),
-        ) {
+            padding = contentPadding,
+            scrollState = listState,
+        ) { listPadding ->
             PaginatedList(
                 items = viewModel.displayItems,
                 listState = listState,
                 modifier = Modifier
+                    .fillMaxSize()
                     .pageTurnViewportWithGuide(pageTurnTarget)
                     .testTag(listTag),
-                contentPadding = contentPadding,
+                contentPadding = listPadding,
                 topContent = {
                     if (recommendation) {
                         item { FollowingUsersRow(isActive = isActive, refreshing = viewModel.isLoading) }

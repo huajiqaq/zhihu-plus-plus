@@ -19,6 +19,7 @@ package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 
 @Composable
 internal expect fun MiuixBottomBar(
@@ -39,5 +40,13 @@ internal expect fun MiuixDraggableRefreshButton(
     modifier: Modifier,
     opacityFraction: Float,
     compact: Boolean,
+    shape: Shape?,
+    content: @Composable () -> Unit,
+)
+
+@Composable
+internal expect fun MiuixPageTurnSurface(
+    modifier: Modifier,
+    opacityFraction: Float,
     content: @Composable () -> Unit,
 )

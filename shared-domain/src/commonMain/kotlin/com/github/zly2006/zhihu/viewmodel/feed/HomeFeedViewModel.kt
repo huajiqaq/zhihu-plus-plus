@@ -43,13 +43,11 @@ import com.github.zly2006.zhihu.viewmodel.filter.ContentType
 import com.github.zly2006.zhihu.viewmodel.filter.ContentViewRecord
 import com.github.zly2006.zhihu.viewmodel.filter.getContentFilterDatabase
 import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.Parameters
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -291,11 +289,7 @@ class HomeFeedViewModel(
                     environment.post("https://www.zhihu.com/lastread/touch") {
                         header("x-requested-with", "fetch")
                         val items = ZhihuJson.json.encodeToString(listOf(payloadItem))
-                        if (environment.accountClient?.accountStore?.usesBrowserSession == true) {
-                            setBody(FormDataContent(Parameters.build { append("items", items) }))
-                        } else {
-                            setBody(MultiPartFormDataContent(formData { append("items", items) }))
-                        }
+                        setBody(MultiPartFormDataContent(formData { append("items", items) }))
                     }
                 }
                 }
@@ -348,11 +342,7 @@ class HomeFeedViewModel(
                 val response = environment.post("https://www.zhihu.com/lastread/touch") {
                     header("x-requested-with", "fetch")
                     val items = ZhihuJson.json.encodeToString(payload)
-                    if (environment.accountClient?.accountStore?.usesBrowserSession == true) {
-                        setBody(FormDataContent(Parameters.build { append("items", items) }))
-                    } else {
-                        setBody(MultiPartFormDataContent(formData { append("items", items) }))
-                    }
+                    setBody(MultiPartFormDataContent(formData { append("items", items) }))
                 }
                 if (response.status.isSuccess()) {
                     reportedTouchedItems.addAll(untouchedItemSet)

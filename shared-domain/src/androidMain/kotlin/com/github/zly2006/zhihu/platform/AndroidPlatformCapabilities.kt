@@ -28,6 +28,7 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.annotation.MainThread
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -262,32 +263,47 @@ fun androidSettingsStore(context: Context): SettingsStore {
     }
 }
 
-fun androidUserMessageSink(context: Context): UserMessageSink {
-    val appContext = context.applicationContext
-    val mainHandler = Handler(Looper.getMainLooper())
+fun androidUserMessageSink(context: Context): UserMessageSink = AndroidWindowMessageSink(context)
 
-    fun showToast(
-        message: String,
-        duration: Int,
-    ) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            Toast.makeText(appContext, message, duration).show()
-        } else {
-            mainHandler.post {
-                Toast.makeText(appContext, message, duration).show()
-            }
-        }
+/** 宿主仅在界面活跃时绑定；否则只使用应用 Context 显示 Toast。 */
+class AndroidWindowMessageSink(context: Context) : UserMessageSink, AutoCloseable {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var hosted: UserMessageSink? = null
+
+    @MainThread
+    fun bind(sink: UserMessageSink): AutoCloseable {
+        hosted = sink
+        return AutoCloseable { if (hosted === sink) hosted = null }
     }
 
-    return object : UserMessageSink {
-        override fun showShortMessage(message: String) = showToast(message, Toast.LENGTH_SHORT)
+    @MainThread
+    override fun close() {
+        hosted = null
+    }
 
-        override fun showLongMessage(message: String) = showToast(message, Toast.LENGTH_LONG)
+    override fun showShortMessage(message: String) = showMessage(message, UserMessageDuration.Short)
+
+    override fun showLongMessage(message: String) = showMessage(message, UserMessageDuration.Long)
+
+    override fun showMessage(message: String, duration: UserMessageDuration) {
+        fun deliver() {
+            val sink = hosted
+            if (sink != null) {
+                sink.showMessage(message, duration)
+            } else {
+                val toastDuration = if (duration == UserMessageDuration.Long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                Toast.makeText(appContext, message, toastDuration).show()
+            }
+        }
+
+        if (Looper.myLooper() == mainHandler.looper) deliver() else mainHandler.post { deliver() }
     }
 }
 
 @Composable
 actual fun rememberUserMessageSink(): UserMessageSink {
+    LocalWindowUserMessagesOrNull.current?.let { return it }
     val context = LocalContext.current.applicationContext
     return remember(context) { androidUserMessageSink(context) }
 }

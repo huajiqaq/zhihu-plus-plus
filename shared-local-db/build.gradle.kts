@@ -59,9 +59,7 @@ kotlin {
     }
 
     targets.named<KotlinWasmJsTargetDsl>("wasmJs") {
-        browser {
-            testTask { useKarma { useChromeHeadless() } }
-        }
+        browser()
     }
     configureAppleTargets("SharedLocalDb")
     applyDefaultHierarchyTemplate()
@@ -78,12 +76,6 @@ kotlin {
         commonMain.dependencies {
             api(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-        }
-        wasmJsTest.dependencies {
-            implementation(libs.kotlinx.coroutines.test)
         }
         jvmMain.dependencies {
             implementation(libs.sqlite.bundled)

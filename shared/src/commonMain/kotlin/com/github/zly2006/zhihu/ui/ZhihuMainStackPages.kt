@@ -26,7 +26,7 @@ import com.github.zly2006.zhihu.navigation.accountSettings
 import com.github.zly2006.zhihu.navigation.contentBrowseEntries
 import com.github.zly2006.zhihu.navigation.contentMainEntries
 import com.github.zly2006.zhihu.navigation.feedSearchEntry
-import com.github.zly2006.zhihu.navigation.historyEntries
+import com.github.zly2006.zhihu.navigation.historyEntry
 import com.github.zly2006.zhihu.navigation.loginEntry
 import com.github.zly2006.zhihu.navigation.mainNotificationEntries
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
@@ -43,7 +43,7 @@ internal fun NavEntryBuilder.mainStackPages(
 ) {
     loginEntry(navHost, swipeBack)
     contentMainEntries(swipeBack, articleContent)
-    historyEntries(currentDestination, swipeBack)
+    historyEntry(currentDestination, swipeBack)
     feedSearchEntry(swipeBack)
     contentBrowseEntries(innerPadding, swipeBack)
     accountSettings(reloadBottomBarPreferences, blocklistSettingsNlpContent, swipeBack)

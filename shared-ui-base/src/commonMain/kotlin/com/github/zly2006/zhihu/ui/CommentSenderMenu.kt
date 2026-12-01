@@ -18,16 +18,17 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,16 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.ui.text.style.TextOverflow
 import com.github.zly2006.zhihu.account.CommentSender
-import com.github.zly2006.zhihu.account.ZhihuAccountProfileSnapshot
 import com.github.zly2006.zhihu.account.ZhihuAccountStore
 import com.github.zly2006.zhihu.i18n.CommentsStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
@@ -65,7 +63,6 @@ internal fun CommentSenderMenu(store: ZhihuAccountStore, selected: CommentSender
     val accounts by store.accountsState.collectAsState()
     if (!accounts.session.login) return
     val owner = store.client
-    val restoreRequired by owner.browserCommentRestoreRequired.collectAsState()
     val local = accounts.accounts.mapNotNull { account ->
         account.session.profile
             ?.takeIf { it.id.isNotBlank() && it.name.isNotBlank() }
@@ -77,12 +74,8 @@ internal fun CommentSenderMenu(store: ZhihuAccountStore, selected: CommentSender
     var attempt by remember { mutableIntStateOf(0) }
     var expanded by remember(owner) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded, owner, sources, attempt, restoreRequired) {
+    LaunchedEffect(expanded, owner, sources, attempt) {
         if (!expanded) return@LaunchedEffect
-        if (restoreRequired) {
-            expanded = false
-            return@LaunchedEffect
-        }
         loading = true
         try {
             for ((source, _) in sources) {
@@ -100,25 +93,49 @@ internal fun CommentSenderMenu(store: ZhihuAccountStore, selected: CommentSender
         }
     }
     val shown = selected?.profile ?: accounts.session.profile
+    val skin = LocalAppSkinTokens.current
     Box {
         Row(
             Modifier
-                .sizeIn(minWidth = AppDimens.TouchTarget, minHeight = AppDimens.TouchTarget)
-                .clickable(enabled = enabled && !restoreRequired, role = Role.Button) { expanded = true }
+                .sizeIn(minWidth = AppDimens.TouchTarget, maxWidth = AppDimens.Space120, minHeight = AppDimens.TouchTarget)
+                .clip(RoundedCornerShape(AppDimens.InputCornerRadius))
+                .clickable(enabled = enabled, role = Role.Button) { expanded = true }
                 .semantics { contentDescription = CommentsStrings.senderDescription(shown?.name.orEmpty()) }
                 .testTag("comment_account_selector"),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SenderAvatar(shown)
-            AppIcon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
+            shown?.name?.takeIf(String::isNotBlank)?.let { name ->
+                Text(
+                    name,
+                    modifier = Modifier.weight(1f, fill = false).widthIn(max = AppDimens.Space96),
+                    style = skin.footnote1,
+                    color = if (enabled) skin.onSurface else skin.disabledOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            AppIcon(Icons.Default.ArrowDropDown, null, Modifier.size(AppDimens.IconSizeCompact), tint = skin.onSurfaceVariantActions)
         }
         AppDropdownMenu(expanded, { expanded = false }, Modifier.testTag("comment_account_menu"), renderInRootScaffold = false) {
             Text(CommentsStrings.chooseSender, Modifier.padding(AppDimens.Space12).semantics { heading() }, style = LocalAppSkinTokens.current.footnote2)
             for (option in (local + sources.flatMap { remote[it.first].orEmpty() }).distinctBy { it.profile.id }) {
                 AppDropdownMenuItem(
-                    text = { Text(option.profile.name) },
-                    leadingIcon = { SenderAvatar(option.profile) },
-                    trailingIcon = { if (shown?.id == option.profile.id) AppIcon(Icons.Default.Check, CommentsStrings.currentSender) },
+                    text = {
+                        Row(
+                            modifier = Modifier.widthIn(max = AppDimens.Space240),
+                            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                option.profile.name,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (shown?.id == option.profile.id) AppIcon(Icons.Default.Check, CommentsStrings.currentSender)
+                        }
+                    },
                     modifier = Modifier.testTag("comment_account_${option.profile.id}"),
                     onClick = {
                         expanded = false
@@ -138,15 +155,5 @@ internal fun CommentSenderMenu(store: ZhihuAccountStore, selected: CommentSender
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SenderAvatar(profile: ZhihuAccountProfileSnapshot?) {
-    val modifier = Modifier.size(24.dp).clip(CircleShape)
-    if (profile?.avatarUrl.isNullOrBlank()) {
-        AppIcon(Icons.Default.Person, null, modifier)
-    } else {
-        AsyncImage(profile.avatarUrl, null, modifier, contentScale = ContentScale.Crop)
     }
 }

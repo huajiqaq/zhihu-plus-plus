@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -69,6 +70,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.zly2006.zhihu.i18n.HostStrings
+import com.github.zly2006.zhihu.ui.components.AppSelectionDropdownMenu
+import com.github.zly2006.zhihu.ui.components.AppSelectionOption
+import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 
 @Composable
 internal fun BoxScope.VideoPlayerControls(
@@ -122,14 +126,27 @@ internal fun BoxScope.VideoPlayerControls(
                                     stateDescription = HostStrings.videoSpeedValue(playbackSpeed.toString())
                                 }.clickable(role = Role.Button, onClickLabel = HostStrings.videoChooseSpeed, onClick = onShowSpeedMenu),
                         )
-                        DropdownMenu(expanded = speedMenuExpanded, onDismissRequest = onDismissSpeedMenu, modifier = Modifier.background(Color(0xFF2D2D2D), RoundedCornerShape(8.dp))) {
-                            floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
-                                val sel = sp == playbackSpeed
-                                DropdownMenuItem(
-                                    text = { Text("${sp}x", color = if (sel) Color(0xFFA78BFA) else Color.White.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
-                                    onClick = { onSpeedSelected(sp) },
-                                    modifier = Modifier.semantics { selected = sel },
-                                )
+                        val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                        if (settingSkinIsMiuix()) {
+                            AppSelectionDropdownMenu(
+                                expanded = speedMenuExpanded,
+                                onDismissRequest = onDismissSpeedMenu,
+                                options = speeds.map { AppSelectionOption("${it}x") },
+                                selectedIndex = speeds.indexOf(playbackSpeed),
+                                onSelect = { onSpeedSelected(speeds[it]) },
+                                modifier = Modifier.testTag("video_speed_menu"),
+                                renderInRootScaffold = false,
+                            )
+                        } else {
+                            DropdownMenu(expanded = speedMenuExpanded, onDismissRequest = onDismissSpeedMenu, modifier = Modifier.background(Color(0xFF2D2D2D), RoundedCornerShape(8.dp))) {
+                                speeds.forEach { sp ->
+                                    val sel = sp == playbackSpeed
+                                    DropdownMenuItem(
+                                        text = { Text("${sp}x", color = if (sel) Color(0xFFA78BFA) else Color.White.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
+                                        onClick = { onSpeedSelected(sp) },
+                                        modifier = Modifier.semantics { selected = sel },
+                                    )
+                                }
                             }
                         }
                     }

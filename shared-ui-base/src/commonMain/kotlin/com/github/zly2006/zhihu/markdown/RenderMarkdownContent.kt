@@ -21,6 +21,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -36,6 +37,7 @@ import com.github.zly2006.zhihu.ui.components.SegmentSelectionToolbar
 import com.github.zly2006.zhihu.ui.components.resolveSegmentDecorationState
 import com.github.zly2006.zhihu.ui.components.threadKey
 import com.github.zly2006.zhihu.ui.components.toSegmentHighlightSpan
+import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.subscreens.TIQIAN_MATH_FONT_PREFERENCE_KEY
 import com.github.zly2006.zhihu.util.SegmentHighlightSpan
 import com.github.zly2006.zhihu.viewmodel.comment.SegmentCommentEvents
@@ -46,13 +48,16 @@ import com.hrm.markdown.renderer.InlineElementKinds
 import com.hrm.markdown.renderer.Markdown
 import com.hrm.markdown.renderer.MarkdownComponents
 import com.hrm.markdown.renderer.MarkdownDefaults
+import com.hrm.markdown.renderer.MarkdownImageRenderer
 import com.hrm.markdown.renderer.MarkdownInlineDecorationRequest
 import com.hrm.markdown.renderer.MarkdownInlineElementClickEvent
 import com.hrm.markdown.renderer.MarkdownInlineEndMarker
 import com.hrm.markdown.renderer.MarkdownInlineUnderline
 import com.hrm.markdown.renderer.MarkdownInteractions
+import com.hrm.markdown.renderer.MarkdownRenderKeys
 import com.hrm.markdown.runtime.MarkdownBlockDirectiveRenderer
 import com.hrm.markdown.runtime.MarkdownDirectivePlugin
+import com.hrm.markdown.runtime.MarkdownPluginRegistrar
 
 /** 正文双击交给页面动作，不触发系统双击选词。 */
 @Composable
@@ -113,7 +118,12 @@ internal fun RenderMarkdownContent(
     removedSegmentHighlights: Map<String, Boolean>,
     segmentMetaStates: Map<String, SegmentInfoMeta>,
 ) {
+    val mathFont = rememberCustomMathFont(settings)
+    if (MathFontStatus(mathFont)) return
     if (useTiqianRenderer && isTiqianMarkdownRendererAvailable) {
+        val mathFontFamilyId by rememberObservedSetting(settings, TIQIAN_MATH_FONT_PREFERENCE_KEY) {
+            getString(TIQIAN_MATH_FONT_PREFERENCE_KEY, "lete")
+        }
         PlatformTiqianMarkdown(
             document = document,
             sourceMarkdown = sourceMarkdown,
@@ -126,9 +136,8 @@ internal fun RenderMarkdownContent(
             fontSizeScale = fontSize / 100f,
             lineHeightFromFontSize = lineHeight / 100f,
             blockSpacingScale = blockSpacing / 100f,
-            mathFontFamilyId = settings
-                .getString(TIQIAN_MATH_FONT_PREFERENCE_KEY, "lete")
-                .takeIf { it == "stix" },
+            mathFontFamilyId = mathFontFamilyId.takeIf { it == "stix" },
+            mathFont = mathFont,
             onLinkClick = onLinkClick,
             header = header,
             footer = footer,
@@ -190,6 +199,22 @@ internal fun RenderMarkdownContent(
         val mathFontSize = 18.sp * fontSize / 100
         val latexTheme = LatexTheme.material3(MaterialTheme.colorScheme)
         val latexConfig = LatexConfig(fontSize = mathFontSize, theme = latexTheme)
+        val mathPlugin = rememberCustomMarkdownMathPlugin((mathFont as? CustomMathFontState.Loaded)?.bytes, typography.text)
+        val imagePlugin = remember(previewImageUrls) {
+            val renderer: MarkdownImageRenderer = { data, modifier ->
+                RenderImage(data = data, modifier = modifier, imageUrls = previewImageUrls)
+            }
+            object : MarkdownDirectivePlugin {
+                override val id = "zhihu-image"
+
+                override fun registerReplacements(registrar: MarkdownPluginRegistrar) {
+                    registrar.replace(MarkdownRenderKeys.Image, renderer)
+                }
+            }
+        }
+        val plugins = remember(mathPlugin, imagePlugin) {
+            listOfNotNull(ZhihuVideoDirectivePlugin, imagePlugin, mathPlugin)
+        }
         Markdown(
             document = document,
             enableScroll = enableScroll,
@@ -217,13 +242,6 @@ internal fun RenderMarkdownContent(
                         onCancelLike = onCancelSegmentLike,
                     )
                 },
-                image = { data, imageModifier ->
-                    RenderImage(
-                        data = data,
-                        modifier = imageModifier,
-                        imageUrls = previewImageUrls,
-                    )
-                },
             ),
             interactions = MarkdownInteractions(
                 onLinkClick = onLinkClick,
@@ -233,7 +251,7 @@ internal fun RenderMarkdownContent(
                 onInlineElementClick = onInlineElementClick,
                 inlineDecoration = inlineDecoration,
             ),
-            directivePlugins = remember { listOf(ZhihuVideoDirectivePlugin) },
+            directivePlugins = plugins,
         )
     }
 }

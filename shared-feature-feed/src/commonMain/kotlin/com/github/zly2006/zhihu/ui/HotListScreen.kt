@@ -18,14 +18,15 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,21 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.data.HotListFeed
 import com.github.zly2006.zhihu.i18n.FeedStrings
 import com.github.zly2006.zhihu.platform.UserMessageDuration
-import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.RegisterReadingQueueSource
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppDimens
-import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppPageHeader
-import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.ContentSkeleton
-import com.github.zly2006.zhihu.ui.components.DraggableRefreshButton
 import com.github.zly2006.zhihu.ui.components.FeedCard
 import com.github.zly2006.zhihu.ui.components.FeedPullToRefresh
 import com.github.zly2006.zhihu.ui.components.PaginatedList
@@ -80,7 +80,6 @@ fun HotListScreen(
     }
     val environment = rememberPaginationEnvironment(viewModel.allowGuestAccess)
     val userMessages = rememberUserMessageSink()
-    val settings = rememberSettingsStore()
     val listState = rememberLazyListState()
     val pageTurnTarget = rememberPageTurnTarget(listState = listState, enabled = isActive)
     var cachedScrollToTopTrigger by remember { mutableIntStateOf(scrollToTopTrigger) }
@@ -121,7 +120,17 @@ fun HotListScreen(
             .background(background),
         contentAlignment = Alignment.TopCenter,
     ) {
-        FeedPullToRefresh(viewModel, environment, padding = PaddingValues(top = innerPadding.calculateTopPadding())) {
+        FeedPullToRefresh(
+            viewModel,
+            environment,
+            refreshButtonTag = HOT_LIST_REFRESH_BUTTON_TAG,
+            scrollState = listState,
+            padding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                bottom = innerPadding.calculateBottomPadding() + overlayPadding,
+            ),
+        ) { contentPadding ->
+            val ranks = viewModel.ranks
             PaginatedList(
                 items = viewModel.displayItems,
                 listState = listState,
@@ -131,8 +140,8 @@ fun HotListScreen(
                     .pageTurnViewportWithGuide(pageTurnTarget)
                     .testTag(HOT_LIST_LIST_TAG),
                 contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
-                    bottom = innerPadding.calculateBottomPadding() + overlayPadding + AppDimens.Space8,
+                    top = contentPadding.calculateTopPadding(),
+                    bottom = contentPadding.calculateBottomPadding() + AppDimens.Space8,
                 ),
                 isEnd = { viewModel.isEnd },
                 isLoading = { viewModel.isLoading },
@@ -149,28 +158,45 @@ fun HotListScreen(
                     }
                 },
             ) { item ->
+                val entry = item.feed as? HotListFeed
+                val metadata: (@Composable () -> Unit)? = if (entry == null) null else {
+                    { HotListPosition(ranks[entry.id], entry.detailText) }
+                }
                 FeedCard(
                     item,
                     readingQueueSourceId = readingQueueSourceId.takeIf { isActive },
-                    thumbnailUrl = (item.feed as? HotListFeed)?.children?.firstOrNull()?.thumbnail,
+                    thumbnailUrl = entry?.children?.firstOrNull()?.thumbnail,
+                    prominentMetadata = metadata,
+                    showMoreMenu = false,
                 )
             }
+        }
+    }
+}
 
-            val showRefreshFab = settings.getBoolean("showRefreshFab", true)
-            if (showRefreshFab) {
-                DraggableRefreshButton(
-                    modifier = Modifier.testTag(HOT_LIST_REFRESH_BUTTON_TAG),
-                    preferenceName = "hotListRefresh",
-                    bottomAvoidance = innerPadding.calculateBottomPadding() + overlayPadding,
-                    onClick = { viewModel.refresh(environment) },
-                ) {
-                    if (viewModel.isLoading) {
-                        AppSpinner(size = if (settingSkinIsMiuix()) null else AppDimens.IconSizeLarge)
-                    } else {
-                        AppIcon(Icons.Default.Refresh, contentDescription = FeedStrings.refresh)
-                    }
-                }
-            }
+@Composable
+private fun HotListPosition(rank: Int?, heat: String) {
+    val skin = LocalAppSkinTokens.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (rank != null) {
+            val description = FeedStrings.trendingRank(rank)
+            Text(
+                text = "#$rank",
+                style = skin.title3.copy(fontWeight = FontWeight.Bold),
+                color = skin.onSurface,
+                modifier = Modifier.testTag("hot_list_rank").clearAndSetSemantics { contentDescription = description },
+            )
+        }
+        if (heat.isNotBlank()) {
+            Text(
+                text = heat,
+                style = skin.footnote1,
+                color = skin.onSurfaceVariantActions,
+                modifier = Modifier.weight(1f, fill = false).testTag("hot_list_heat"),
+            )
         }
     }
 }

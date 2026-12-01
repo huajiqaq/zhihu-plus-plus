@@ -20,9 +20,11 @@ package com.github.zly2006.zhihu.ui.components
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -30,8 +32,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,7 +60,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -77,6 +84,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 
 expect suspend fun extractFeedKeywords(
     title: String,
@@ -239,18 +247,22 @@ fun OpenImagePreviewContent(
     onOpenInBrowser: (String) -> Unit,
     showControls: Boolean = false,
     onCurrentPageChange: (Int) -> Unit = {},
+    imageControls: @Composable BoxScope.(String) -> Unit = {},
     imageContent: @Composable (
         url: String,
         onClick: () -> Unit,
         onLongClick: (Offset) -> Unit,
         onPageSwipeEnabledChange: (Boolean) -> Unit,
     ) -> Unit,
-) {
+) = ImagePreviewTheme {
     val onSaveImage = rememberImageSaver()
     val onShareImage = rememberImageSharer()
+    val backdrop = LocalAppBackdrop.current
     var showMenu by remember { mutableStateOf(false) }
     var windowPressPoint by remember { mutableStateOf<Offset?>(null) }
     var windowImageBounds by remember { mutableStateOf<Rect?>(null) }
+    var moreCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var morePressOffset by remember { mutableStateOf<Offset?>(null) }
     val coroutineScope = rememberCoroutineScope()
     val imageUrls = remember(urls) {
         urls
@@ -331,13 +343,14 @@ fun OpenImagePreviewContent(
             .then(keyboardControls),
     ) {
         // 禁用图片查看器自带的震动反馈，保持长按菜单手感稳定。
-        CompositionLocalProvider(LocalHapticFeedback provides NoopHapticFeedback) {
+        CompositionLocalProvider(LocalHapticFeedback provides NoopHapticFeedback, LocalAppBackdrop provides null) {
             HorizontalPager(
                 state = pagerState,
                 key = { page -> "$page:${imageUrls[page]}" },
                 userScrollEnabled = imageUrls.size > 1 && currentPageSwipeEnabled,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                     .then(verticalSwipeModifier),
             ) { page ->
                 var imageCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -360,38 +373,62 @@ fun OpenImagePreviewContent(
         }
 
         if (showControls) {
-            AppIconButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.6f)),
-            ) {
-                AppIcon(Icons.Default.Close, WidgetsStrings.close, tint = Color.White)
+            imageControls(imageUrls[pagerState.currentPage])
+            ImagePreviewToolbar(Modifier.align(Alignment.TopStart)) {
+                ImagePreviewIconButton(Icons.Default.Close, WidgetsStrings.close, onClick = onDismiss)
             }
-            AppIconButton(
-                onClick = {
-                    windowPressPoint = null
-                    windowImageBounds = null
-                    showMenu = true
-                },
-                modifier = Modifier.align(Alignment.TopEnd).background(Color.Black.copy(alpha = 0.6f)),
+            ImagePreviewToolbar(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .onGloballyPositioned { moreCoordinates = it }
+                    .onPreviewKeyEvent {
+                        morePressOffset = null
+                        false
+                    }.pointerInput(Unit) {
+                        awaitEachGesture {
+                            try {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                morePressOffset = down.position
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                morePressOffset = null
+                            }
+                        }
+                    },
             ) {
-                AppIcon(Icons.Default.MoreVert, WidgetsStrings.moreOptions, tint = Color.White)
+                ImagePreviewIconButton(
+                    Icons.Default.MoreVert,
+                    WidgetsStrings.moreOptions,
+                    onClick = {
+                        val coordinates = moreCoordinates?.takeIf { it.isAttached }
+                        windowPressPoint = morePressOffset?.let { coordinates?.localToWindow(it) }
+                        windowImageBounds = coordinates?.boundsInWindow()
+                        morePressOffset = null
+                        showMenu = true
+                    },
+                )
             }
             if (imageUrls.size > 1) {
-                Row(
-                    modifier = Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.6f)),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIconButton(onClick = { moveTo(pagerState.currentPage - 1) }, enabled = pagerState.currentPage > 0) {
-                        AppIcon(Icons.AutoMirrored.Filled.ArrowBack, WidgetsStrings.previousImage, tint = Color.White)
-                    }
+                ImagePreviewToolbar(Modifier.align(Alignment.BottomCenter)) {
+                    ImagePreviewIconButton(
+                        if (settingSkinIsMiuix()) Icons.Default.ChevronLeft else Icons.AutoMirrored.Filled.ArrowBack,
+                        WidgetsStrings.previousImage,
+                        onClick = { moveTo(pagerState.currentPage - 1) },
+                        enabled = pagerState.currentPage > 0,
+                    )
                     Text(
                         text = "${pagerState.currentPage + 1} / ${imageUrls.size}",
-                        color = Color.White,
+                        color = if (settingSkinIsMiuix()) LocalContentColor.current else Color.White,
                         modifier = Modifier.padding(horizontal = AppDimens.Space8),
                     )
-                    AppIconButton(onClick = { moveTo(pagerState.currentPage + 1) }, enabled = pagerState.currentPage < imageUrls.lastIndex) {
-                        AppIcon(Icons.AutoMirrored.Filled.ArrowForward, WidgetsStrings.nextImage, tint = Color.White)
-                    }
+                    ImagePreviewIconButton(
+                        if (settingSkinIsMiuix()) Icons.Default.ChevronRight else Icons.AutoMirrored.Filled.ArrowForward,
+                        WidgetsStrings.nextImage,
+                        onClick = { moveTo(pagerState.currentPage + 1) },
+                        enabled = pagerState.currentPage < imageUrls.lastIndex,
+                    )
                 }
             }
         }

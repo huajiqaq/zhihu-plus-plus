@@ -55,7 +55,7 @@ internal fun PinScreenBody(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(innerPadding),
+            .then(if (hasContent) Modifier else Modifier.padding(innerPadding)),
     ) {
         when {
             isLoading && !hasContent -> {
@@ -117,9 +117,11 @@ internal fun PinScreenOverlays(
     likeCount: Int,
     voters: List<DataHolder.Author>,
     votersLoading: Boolean,
+    votersRefreshing: Boolean,
     votersError: String?,
     canLoadMoreVoters: Boolean,
     onVotersDismiss: () -> Unit,
+    onRefreshVoters: () -> Unit,
     onLoadMoreVoters: () -> Unit,
     onRetryVoters: () -> Unit,
     onNavigateVoter: (Person) -> Unit,
@@ -146,9 +148,11 @@ internal fun PinScreenOverlays(
         title = ContentStrings.pinLikes(likeCount, formatCompactCount(likeCount)),
         voters = voters,
         isLoading = votersLoading,
+        isRefreshing = votersRefreshing,
         errorMessage = votersError,
         canLoadMore = canLoadMoreVoters,
         onDismissRequest = onVotersDismiss,
+        onRefresh = onRefreshVoters,
         onLoadMore = onLoadMoreVoters,
         onRetry = onRetryVoters,
         onNavigate = onNavigateVoter,

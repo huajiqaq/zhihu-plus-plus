@@ -34,11 +34,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,7 +54,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -84,14 +80,17 @@ import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.navigation.Question
 import com.github.zly2006.zhihu.navigation.SegmentCommentHolder
 import com.github.zly2006.zhihu.platform.PlatformBackHandler
-import com.github.zly2006.zhihu.platform.platformName
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.ReadingCommentOrder
 import com.github.zly2006.zhihu.reading.loadReadingPreferences
 import com.github.zly2006.zhihu.reading.saveReadingPreferences
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.components.AppDimens
+import com.github.zly2006.zhihu.ui.components.CommentThreadState
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
+import com.github.zly2006.zhihu.ui.components.prefersCommentComposerSheet
+import com.github.zly2006.zhihu.ui.components.rememberCommentThreadState
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.viewmodel.CommentItem
 import com.github.zly2006.zhihu.viewmodel.comment.BaseCommentViewModel
@@ -112,6 +111,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private class QuickCommentReply(val thread: NavDestination, val author: String?)
+
+private class CommentComposerAttachments {
+    var images by mutableStateOf<List<CommentImageAttachment>>(emptyList())
+    var stickers by mutableStateOf<List<CommentSticker>>(emptyList())
+    var mentions by mutableStateOf<List<CommentMention>>(emptyList())
+    var uploadingImage by mutableStateOf(false)
+    var sender by mutableStateOf<CommentSender?>(null)
+    var syncOnce by mutableStateOf(false)
+}
+
 /** 页面可嵌入评论弹层，不能假设自己拥有完整 NavHost。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,9 +129,10 @@ fun CommentScreen(
     content: () -> NavDestination,
     initialCommentId: String? = null,
     activeCommentItem: CommentItem? = null,
-    onChildCommentClick: (CommentItem) -> Unit,
-    commentInput: String,
-    onCommentInputChange: (String) -> Unit,
+    onChildCommentClick: (comment: CommentItem, replyRestriction: String?) -> Unit,
+    threads: CommentThreadState = rememberCommentThreadState(content()),
+    readOnly: Boolean = false,
+    parentReplyRestriction: String? = null,
     listState: LazyListState = rememberLazyListState(),
     commentSegments: Map<String, com.github.zly2006.zhihu.util.SegmentHighlightSpan> = emptyMap(),
     tabState: MutableState<CommentPanelTab> = rememberSaveable(content().commentThreadKey(), initialCommentId) { mutableStateOf(CommentPanelTab.Normal) },
@@ -149,7 +160,6 @@ fun CommentScreen(
     val currentCommentSegments by rememberUpdatedState(commentSegments)
     val isSendingState = remember { mutableStateOf(false) }
     var isSending by isSendingState
-    var replyToComment by remember { mutableStateOf<CommentItem?>(null) }
     var showEmojiPicker by emojiPickerState
     var commentPendingDeletion by remember(resolvedContent, commentClient) { mutableStateOf<CommentItem?>(null) }
     var isDeletingComment by remember(resolvedContent, commentClient) { mutableStateOf(false) }
@@ -157,27 +167,13 @@ fun CommentScreen(
     var isCommentInputFocused by remember { mutableStateOf(false) }
     val initialTargetId = initialCommentId ?: initialComment?.id
     val viewModelKey = resolvedContent.commentThreadKey() + initialTargetId?.let { ":initial:$it" }.orEmpty()
-    val mobileComposer = platformName == "Android" || platformName == "iOS"
-    var composerOpen by remember(viewModelKey) { mutableStateOf(false) }
+    val mobileComposer = remember(viewModelKey) { prefersCommentComposerSheet() }
     val commentInputFocusRequester = remember { FocusRequester() }
     val commentInputScrollState = rememberScrollState()
-    val commentFieldState = remember(resolvedContent) {
-        TextFieldState(commentInput, TextRange(commentInput.length))
-    }
     val commentEmojis = rememberCommentEmojis()
     val emojiInlineContent = rememberCommentEmojiInlineContent(
         remember(commentEmojis) { commentEmojis.mapTo(mutableSetOf(), CommentEmoji::inlineKey) },
     )
-
-    LaunchedEffect(commentInput) {
-        if (commentInput != commentFieldState.text.toString()) {
-            commentFieldState.setTextAndPlaceCursorAtEnd(commentInput)
-        }
-    }
-
-    LaunchedEffect(commentFieldState) {
-        snapshotFlow { commentFieldState.text.toString() }.collect { onCommentInputChange(it) }
-    }
 
     if (!mobileComposer) {
         PlatformBackHandler(enabled = showEmojiPicker) { showEmojiPicker = false }
@@ -198,7 +194,11 @@ fun CommentScreen(
         }
     }
     val hasOfficialSentenceComments = (normalComments?.sentenceCommentCount ?: 0) > 0
-    val hasSentenceTabs = resolvedContent is Article && (hasOfficialSentenceComments || normalComments?.hasKnownSentenceComments == true)
+    val sentenceLowerBound = normalComments?.sentenceCommentLowerBound ?: 0
+    LaunchedEffect(normalComments, sentenceLowerBound, commentClient) {
+        if (sentenceLowerBound > 0) normalComments?.updateSentenceEvidence(paginationEnvironment)
+    }
+    val hasSentenceTabs = resolvedContent is Article && (hasOfficialSentenceComments || sentenceLowerBound > 0)
     val forwards = remember(resolvedContent, commentClient) { CommentForwardList.forContent(resolvedContent, commentClient) }
     val forwardScope = key(forwards) { rememberCoroutineScope() }
     var tabChecked by remember(forwards) { mutableStateOf(false) }
@@ -240,6 +240,7 @@ fun CommentScreen(
     LaunchedEffect(hasSentenceTabs) {
         if (!hasSentenceTabs && selectedTab == CommentPanelTab.Sentence) selectedTab = CommentPanelTab.Normal
     }
+    var composerOpen by remember(viewModelKey, commentClient, activeTab) { mutableStateOf(false) }
     val pageTurnActive = pageTurnEnabled &&
         !composerOpen &&
         !showEmojiPicker &&
@@ -248,6 +249,7 @@ fun CommentScreen(
     val pageTurnTarget = rememberPageTurnTarget(
         listState = if (forwardMode) forwardListState else activeListState,
         enabled = pageTurnActive,
+        showFabInViewport = showPageTurnFab,
     )
     var restoredListPosition by remember(viewModel, activeListState) {
         mutableStateOf(activeListState.firstVisibleItemIndex to activeListState.firstVisibleItemScrollOffset)
@@ -269,10 +271,33 @@ fun CommentScreen(
     }
     val sentenceQuotes = commentSegments.mapValues { it.value.displayText } +
         (viewModel as? RootCommentViewModel)?.sentenceQuotes.orEmpty()
-    val canReplyToCurrentThread = resolvedContent !is CommentHolder ||
-        activeCommentItem?.item?.resourceType != "segment" ||
-        resolvedContent.article is SegmentCommentHolder
-    val composerAllowed = activeTab == CommentPanelTab.Normal && viewModel.commentClosedMessage == null && canReplyToCurrentThread
+    val locationMissing = resolvedContent is CommentHolder && activeCommentItem?.item?.resourceType == "segment" && resolvedContent.article !is SegmentCommentHolder
+    val replyRestriction = parentReplyRestriction ?: if (locationMissing) CommentsStrings.segmentReplyLocationMissing else null
+    var quickReply by remember(viewModelKey, commentClient, activeTab) { mutableStateOf<QuickCommentReply?>(null) }
+    var focusInline by remember(viewModelKey, commentClient, activeTab) { mutableStateOf(false) }
+    val currentReply = quickReply
+    val editorContent = currentReply?.thread ?: resolvedContent
+    val editorRoot = (editorContent as? CommentHolder)?.article ?: editorContent
+    val commentFieldState = threads.draftFor(editorContent)
+    val forwardPin = (editorRoot as? Pin)?.takeIf { forwardMode && currentReply != null }
+    val pinComments: RootCommentViewModel? = forwardPin?.let { pin -> viewModel(key = pin.commentThreadKey()) { RootCommentViewModel(pin) } }
+    val editorModel: BaseCommentViewModel = when {
+        editorContent == resolvedContent || resolvedContent is CommentHolder -> viewModel
+        editorContent is CommentHolder -> remember(editorContent, commentClient) { ChildCommentViewModel(editorContent) }
+        pinComments?.hasLoaded == true -> pinComments
+        // 未浏览的想法不能因本地新增一行跳过首次加载。
+        else -> remember(editorContent, commentClient) { RootCommentViewModel(editorContent) }
+    }
+    if (!sentenceMode && !forwardMode && viewModel.hasLoaded && !viewModel.isLoading && viewModel.errorMessage == null) {
+        val key = resolvedContent.commentThreadKey()
+        val reason = viewModel.commentClosedMessage
+        if (reason != threads.closedThreads[key]) {
+            SideEffect { if (reason == null) threads.closedThreads.remove(key) else threads.closedThreads[key] = reason }
+        }
+    }
+    val closedMessage = viewModel.commentClosedMessage ?: normalComments?.commentClosedMessage ?: pinComments?.commentClosedMessage
+        ?: threads.closedMessage(resolvedContent) ?: threads.closedMessage(editorContent)
+    val composerAllowed = !readOnly && (activeTab == CommentPanelTab.Normal || currentReply != null) && closedMessage == null && replyRestriction == null
     val initialChildComment = (viewModel as? RootCommentViewModel)?.initialChildComment
     var initialChildCommentHandled by remember(viewModelKey) { mutableStateOf(false) }
     LaunchedEffect(initialChildComment?.id, viewModel.allData.size) {
@@ -289,7 +314,7 @@ fun CommentScreen(
         }
     }
     val commentBackgroundColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val commentInputBarColor = MaterialTheme.colorScheme.surfaceContainer
+    val commentInputBarColor = LocalAppSkinTokens.current.surfaceContainer
     val actionChipColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val actionChipIconColor = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -356,26 +381,21 @@ fun CommentScreen(
         }
     }
     val userMessages = rememberUserMessageSink()
-    var pendingImages by remember(resolvedContent) {
-        mutableStateOf<List<CommentImageAttachment>>(emptyList())
-    }
-    var mentions by remember(resolvedContent) { mutableStateOf<List<CommentMention>>(emptyList()) }
+    val attachmentsByThread = remember(resolvedContent, commentClient) { mutableMapOf<String, CommentComposerAttachments>() }
+    val attachments = attachmentsByThread.getOrPut(editorContent.commentThreadKey()) { CommentComposerAttachments() }
     var defaultSyncToPin by rememberSetting(readingSettings, "commentSyncToPinDefault", false)
-    var syncOnce by remember(resolvedContent) { mutableStateOf(false) }
-    val syncToPin = syncOnce || defaultSyncToPin
-    var sender by remember(commentClient, resolvedContent) { mutableStateOf<CommentSender?>(null) }
+    val syncToPin = attachments.syncOnce || defaultSyncToPin
 
     fun canAttachMedia(): Boolean {
-        if (sender == null) return true
+        if (attachments.sender == null) return true
         userMessages.showShortMessage(CommentsStrings.attachmentsRequireCurrentAccount)
         return false
     }
-    var isUploadingImage by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val launchImagePicker = if (isImagePickerSupported) {
         rememberImagePickerLauncher { picked ->
-            if (isUploadingImage || isSending || !canAttachMedia()) return@rememberImagePickerLauncher
-            isUploadingImage = true
+            if (attachments.uploadingImage || isSending || !canAttachMedia()) return@rememberImagePickerLauncher
+            attachments.uploadingImage = true
             coroutineScope.launch {
                 try {
                     val uploaded = uploadZhihuImage(
@@ -385,7 +405,7 @@ fun CommentScreen(
                         picked.fileName,
                         ZhihuImageUploadSource.Comment,
                     )
-                    pendingImages = listOf(
+                    attachments.images = listOf(
                         CommentImageAttachment(
                             url = uploaded.url,
                             width = uploaded.rawWidth,
@@ -399,16 +419,12 @@ fun CommentScreen(
                 } catch (e: Exception) {
                     userMessages.showShortMessage(CommentsStrings.imageUploadFailed(e.message.orEmpty()))
                 } finally {
-                    isUploadingImage = false
+                    attachments.uploadingImage = false
                 }
             }
         }
     } else {
         null
-    }
-
-    var pendingStickers by remember(resolvedContent) {
-        mutableStateOf<List<CommentSticker>>(emptyList())
     }
 
     /** 固定面板快照，避免点击表情后位置变化。 */
@@ -433,9 +449,10 @@ fun CommentScreen(
         coroutineScope = coroutineScope,
     )
 
-    val voice = key(resolvedContent, commentClient) {
+    @Composable
+    fun threadVoice(thread: NavDestination) = key(thread, commentClient) {
         rememberCommentVoiceState(
-            resolvedContent = resolvedContent,
+            resolvedContent = thread,
             accountClient = commentClient,
             paginationEnvironment = paginationEnvironment,
             isSendingState = isSendingState,
@@ -445,15 +462,17 @@ fun CommentScreen(
             onPickerLaunched = onPickerLaunched,
         )
     }
+    val listVoice = threadVoice(resolvedContent)
+    val voice = if (editorModel === viewModel) listVoice else threadVoice(editorContent)
     var showCommentTools by remember { mutableStateOf(false) }
     val commentToolsRequired = voice.recorder.isRecording || voice.recorder.isBusy ||
         voice.recordedVoice != null ||
         voice.voiceUploadError != null ||
         voice.isUploadingVoice ||
-        isUploadingImage ||
+        attachments.uploadingImage ||
         stickerPanel.isUploadingSticker ||
-        pendingImages.isNotEmpty() ||
-        pendingStickers.isNotEmpty()
+        attachments.images.isNotEmpty() ||
+        attachments.stickers.isNotEmpty()
     val commentToolsVisible = showCommentTools || commentToolsRequired
 
     var showMentionPicker by remember { mutableStateOf(false) }
@@ -487,7 +506,7 @@ fun CommentScreen(
             replace(start, end, insert)
             selection = TextRange(start + insert.length)
         }
-        mentions = mentions + CommentMention(user.id, user.name, user.urlToken)
+        attachments.mentions += CommentMention(user.id, user.name, user.urlToken)
         showMentionPicker = false
     }
 
@@ -501,18 +520,63 @@ fun CommentScreen(
         )
     }
 
+    fun canChangeReply(nextThread: NavDestination): Boolean {
+        if (voice.recorder.isRecording || voice.recorder.isBusy) {
+            userMessages.showShortMessage(CommentsStrings.stopRecordingFirst)
+            return false
+        }
+        if (nextThread != editorContent && voice.recordedVoice != null) {
+            userMessages.showShortMessage(CommentsStrings.removeVoice)
+            return false
+        }
+        return !isSending && !voice.isUploadingVoice && !attachments.uploadingImage && !stickerPanel.isUploadingSticker
+    }
+
+    fun openQuickReply(thread: NavDestination, author: String?) {
+        if (readOnly || replyRestriction != null || !canChangeReply(thread)) return
+        (closedMessage ?: threads.closedMessage(thread))?.let {
+            userMessages.showShortMessage(it)
+            return
+        }
+        quickReply = QuickCommentReply(thread, author?.takeIf(String::isNotBlank))
+        showEmojiPicker = false
+        if (mobileComposer) composerOpen = true else focusInline = true
+    }
+
+    fun missingLocation(parent: CommentItem, row: CommentItem, thread: CommentHolder): Boolean =
+        (sentenceMode || parent.item.resourceType == "segment" || row.item.resourceType == "segment") && thread.article !is SegmentCommentHolder
+
+    fun replyToRow(parent: CommentItem, row: CommentItem) {
+        val thread = row.clickTarget ?: (resolvedContent as? CommentHolder)?.copy(commentId = row.item.id) ?: return
+        if (missingLocation(parent, row, thread)) {
+            userMessages.showShortMessage(CommentsStrings.segmentReplyLocationMissing)
+            return
+        }
+        openQuickReply(thread, row.item.author.name)
+    }
+
+    LaunchedEffect(quickReply, closedMessage) {
+        if (quickReply != null && closedMessage != null) {
+            composerOpen = false
+            focusInline = false
+            quickReply = null
+            userMessages.showShortMessage(closedMessage)
+        }
+    }
+
     fun submitComment(onSent: () -> Unit) {
         if (
             !composerAllowed ||
+            currentReply !== quickReply ||
             (
                 commentFieldState.text.isBlank() &&
-                    pendingImages.isEmpty() &&
-                    pendingStickers.isEmpty() &&
+                    attachments.images.isEmpty() &&
+                    attachments.stickers.isEmpty() &&
                     voice.uploadedVoiceId == null
             ) ||
             isSending ||
             voice.isUploadingVoice ||
-            isUploadingImage ||
+            attachments.uploadingImage ||
             stickerPanel.isUploadingSticker ||
             voice.recorder.isRecording || voice.recorder.isBusy
         ) {
@@ -520,30 +584,29 @@ fun CommentScreen(
         }
 
         isSending = true
-        viewModel.submitComment(
-            content = content(),
+        editorModel.submitComment(
+            content = editorContent,
             commentText = commentFieldState.text.toString(),
             environment = paginationEnvironment,
-            replyToCommentId = replyToComment?.item?.id,
-            images = pendingImages,
-            stickers = pendingStickers,
-            mentions = mentions,
-            syncToPin = syncToPin && rootContent !is SegmentCommentHolder,
-            sender = sender,
+            images = attachments.images,
+            stickers = attachments.stickers,
+            mentions = attachments.mentions,
+            syncToPin = syncToPin && editorRoot !is SegmentCommentHolder,
+            sender = attachments.sender,
             voiceId = voice.uploadedVoiceId,
             onFinished = {
                 isSending = false
-                viewModel.errorMessage?.let(userMessages::showShortMessage)
+                editorModel.errorMessage?.let(userMessages::showShortMessage)
             },
         ) {
             onSent()
             commentFieldState.clearText()
-            pendingImages = emptyList()
-            pendingStickers = emptyList()
-            mentions = emptyList()
-            syncOnce = false
-            if (mobileComposer) sender = null
-            replyToComment = null
+            attachments.images = emptyList()
+            attachments.stickers = emptyList()
+            attachments.mentions = emptyList()
+            attachments.syncOnce = false
+            if (mobileComposer) attachments.sender = null
+            quickReply = null
             showEmojiPicker = false
             voice.uploadedVoiceId?.let { voiceId ->
                 voice.recordedVoice?.let { voice.submittedVoices[voiceId] = it }
@@ -551,12 +614,7 @@ fun CommentScreen(
             /** 转码响应可能暂缺 URL，保留本地录音供已发送气泡立即播放。 */
             voice.recordedVoice = null
             voice.discardRecordedVoice()
-            coroutineScope.launch {
-                activeListState.animateScrollToItem(
-                    0,
-                    0,
-                )
-            }
+            if (editorModel === viewModel) coroutineScope.launch { activeListState.animateScrollToItem(0) }
         }
     }
 
@@ -621,7 +679,8 @@ fun CommentScreen(
                         hasSentences = hasSentenceTabs,
                         hasForwards = hasForwards,
                         normalCount = normalComments?.totalCommentCount,
-                        sentenceCount = normalComments?.sentenceCommentCount,
+                        sentenceCount = normalComments?.sentenceCommentCount ?: (viewModel as? RootCommentViewModel)?.sentenceCommentCount,
+                        sentenceLowerBound = maxOf(sentenceLowerBound, (viewModel as? RootCommentViewModel)?.sentenceCommentLowerBound ?: 0),
                         forwardCount = forwards?.tab?.count,
                     ) { tab ->
                         if (tab == CommentPanelTab.Forward) {
@@ -632,19 +691,25 @@ fun CommentScreen(
                     }
                 }
                 if (forwardMode && forwards != null) {
-                    CommentScreenForwardList(forwards, forwardListState, pageTurnTarget, modifier = Modifier.weight(1f))
-                    return@Column
-                }
-                CommentScreenList(
+                    CommentScreenForwardList(
+                        forwards = forwards,
+                        listState = forwardListState,
+                        pageTurnTarget = pageTurnTarget,
+                        readOnly = readOnly,
+                        threads = threads,
+                        onQuickReply = ::openQuickReply,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else CommentScreenList(
                     viewModel = viewModel,
                     paginationEnvironment = paginationEnvironment,
                     activeCommentItem = activeCommentItem,
-                    readOnly = false,
+                    readOnly = readOnly,
                     sentenceMode = sentenceMode,
                     activeListState = activeListState,
                     pageTurnTarget = pageTurnTarget,
-                    voicePreviewPlayer = voice.previewPlayer,
-                    submittedVoices = voice.submittedVoices,
+                    voicePreviewPlayer = listVoice.previewPlayer,
+                    submittedVoices = listVoice.submittedVoices,
                     sentenceQuotes = sentenceQuotes,
                     rootContent = rootContent,
                     actionChipColor = actionChipColor,
@@ -653,25 +718,21 @@ fun CommentScreen(
                         commentPendingDeletion = item
                         deleteCommentError = null
                     },
-                    onCommentClick = { commentItem ->
-                        if (activeCommentItem == null) {
-                            if (commentItem.clickTarget != null) {
-                                onChildCommentClick(commentItem)
-                            }
+                    onCommentClick = { parent, commentItem ->
+                        if (resolvedContent is CommentHolder) {
+                            if (composerAllowed) replyToRow(parent, commentItem)
                         } else {
-                            if (composerAllowed) {
-                                replyToComment = commentItem
-                                if (mobileComposer) composerOpen = true
+                            commentItem.clickTarget?.let { target ->
+                                onChildCommentClick(commentItem, closedMessage ?: CommentsStrings.segmentReplyLocationMissing.takeIf { missingLocation(parent, commentItem, target) })
                             }
                         }
                     },
+                    onQuickReply = if (closedMessage == null && replyRestriction == null) ::replyToRow else null,
                     modifier = Modifier.weight(1f),
                 )
 
-                if (!canReplyToCurrentThread) {
-                    Text(CommentsStrings.segmentReplyLocationMissing, modifier = Modifier.padding(12.dp))
-                }
-                if (!composerAllowed) return@Column
+                if (replyRestriction != null) Text(replyRestriction, modifier = Modifier.padding(12.dp))
+                if (!composerAllowed || (mobileComposer && !composerOpen && activeTab != CommentPanelTab.Normal)) return@Column
                 val commentLinkTitles = remember { mutableStateMapOf<String, CommentLinkInfo>() }
                 val requestedCommentLinks = remember { mutableSetOf<String>() }
 
@@ -696,18 +757,24 @@ fun CommentScreen(
                     val focusManager = LocalFocusManager.current
                     val keyboardController = LocalSoftwareKeyboardController.current
                     Surface(
-                        tonalElevation = 2.dp,
                         modifier = Modifier.fillMaxWidth(),
                         color = commentInputBarColor,
+                        contentColor = skin.onSurface,
                     ) {
                         Column {
-                            CommentScreenReplyBanner(replyToComment) { replyToComment = null }
+                            val replyLabel = currentReply?.let { reply -> reply.author?.let { CommentsStrings.replyToAuthor(it) } ?: CommentsStrings.writeReply }
+                            CommentScreenReplyBanner(replyLabel) {
+                                if (canChangeReply(resolvedContent)) {
+                                    quickReply = null
+                                    if (activeTab != CommentPanelTab.Normal) composerOpen = false
+                                }
+                            }
 
                             CommentScreenPendingAttachments(
-                                pendingImages = pendingImages,
-                                pendingStickers = pendingStickers,
-                                onRemoveImage = { pendingImages = pendingImages - it },
-                                onRemoveSticker = { pendingStickers = pendingStickers - it },
+                                pendingImages = attachments.images,
+                                pendingStickers = attachments.stickers,
+                                onRemoveImage = { attachments.images -= it },
+                                onRemoveSticker = { attachments.stickers -= it },
                             )
 
                             voice.recordedVoice?.let { recorded ->
@@ -727,15 +794,15 @@ fun CommentScreen(
                                 commentFieldState = commentFieldState,
                                 commentInputFocusRequester = commentInputFocusRequester,
                                 commentInputScrollState = commentInputScrollState,
-                                mentions = mentions,
+                                mentions = attachments.mentions,
                                 commentLinkTitles = commentLinkTitles,
                                 requestCommentLinkTitles = ::requestCommentLinkTitles,
-                                replyToComment = replyToComment,
+                                replyToAuthor = currentReply?.author,
                                 showEmojiPicker = showEmojiPicker,
                                 onShowEmojiPickerChange = { showEmojiPicker = it },
                                 onInputFocusChange = { isCommentInputFocused = it },
                                 isSending = isSending,
-                                sendEnabled = !isSending && !isUploadingImage && !stickerPanel.isUploadingSticker && !voice.isUploadingVoice && !voice.recorder.isRecording && !voice.recorder.isBusy && (commentFieldState.text.isNotBlank() || pendingImages.isNotEmpty() || pendingStickers.isNotEmpty() || voice.uploadedVoiceId != null),
+                                sendEnabled = !isSending && !attachments.uploadingImage && !stickerPanel.isUploadingSticker && !voice.isUploadingVoice && !voice.recorder.isRecording && !voice.recorder.isBusy && (commentFieldState.text.isNotBlank() || attachments.images.isNotEmpty() || attachments.stickers.isNotEmpty() || voice.uploadedVoiceId != null),
                                 onSend = {
                                     submitComment {
                                         focusManager.clearFocus(force = true)
@@ -746,19 +813,19 @@ fun CommentScreen(
                             )
 
                             CommentScreenOptionsRow(
-                                syncToPin = syncToPin.takeUnless { rootContent is SegmentCommentHolder },
+                                syncToPin = syncToPin.takeUnless { editorRoot is SegmentCommentHolder },
                                 defaultSyncToPin = defaultSyncToPin,
                                 enabled = !isSending,
                                 onSyncToPinChange = { thisComment, byDefault ->
-                                    syncOnce = thisComment && !byDefault
+                                    attachments.syncOnce = thisComment && !byDefault
                                     defaultSyncToPin = byDefault
                                 },
                                 senderMenu = {
-                                    CommentSenderMenu(commentAccount, sender, !isSending) { newSender ->
+                                    CommentSenderMenu(commentAccount, attachments.sender, !isSending) { newSender ->
                                         if (newSender != null && commentToolsRequired) {
                                             userMessages.showShortMessage(CommentsStrings.removeAttachmentsBeforeSwitching)
                                         } else {
-                                            sender = newSender
+                                            attachments.sender = newSender
                                         }
                                     }
                                 },
@@ -776,9 +843,8 @@ fun CommentScreen(
                                     voiceRecorder = voice.recorder,
                                     recordingElapsedMs = voice.recordingElapsedMs,
                                     isSending = isSending,
-                                    isUploadingImage = isUploadingImage,
+                                    isUploadingImage = attachments.uploadingImage,
                                     isUploadingVoice = voice.isUploadingVoice,
-                                    commentInputBarColor = commentInputBarColor,
                                     uploadedVoiceId = voice.uploadedVoiceId,
                                     stopVoiceRecording = voice.stopVoiceRecording,
                                     requestVoicePermission = { if (canAttachMedia()) voice.requestVoicePermission() },
@@ -807,7 +873,7 @@ fun CommentScreen(
                                     commentEmojis = commentEmojis,
                                     emojiInlineContent = emojiInlineContent,
                                     onEmojiClick = ::insertCommentEmoji,
-                                    onStickerClick = { sticker -> if (canAttachMedia()) pendingStickers = listOf(sticker) },
+                                    onStickerClick = { sticker -> if (canAttachMedia()) attachments.stickers = listOf(sticker) },
                                     onPickerLaunched = onPickerLaunched,
                                 )
                             }
@@ -816,18 +882,28 @@ fun CommentScreen(
                 }
                 if (!mobileComposer) {
                     editor()
+                    if (focusInline) {
+                        LaunchedEffect(currentReply) {
+                            commentInputFocusRequester.requestFocus()
+                            focusInline = false
+                        }
+                    }
                 } else {
+                    val entryThread = if (composerOpen) editorContent else resolvedContent
                     CommentScreenMobileComposer(
-                        editorTitle = if (resolvedContent is CommentHolder) CommentsStrings.writeReply else CommentsStrings.writeComment,
+                        editorTitle = if (entryThread is CommentHolder) CommentsStrings.writeReply else CommentsStrings.writeComment,
                         composerOpen = composerOpen,
-                        onOpen = { composerOpen = true },
+                        onOpen = {
+                            if (editorContent != resolvedContent && canChangeReply(resolvedContent)) quickReply = null
+                            composerOpen = true
+                        },
                         onClose = {
                             if (voice.previewPlayer.playingUrl == voice.recordedVoice?.filePath) voice.previewPlayer.stop()
                             showEmojiPicker = false
                             isCommentInputFocused = false
                             composerOpen = false
-                            sender = null
-                            syncOnce = false
+                            attachments.sender = null
+                            attachments.syncOnce = false
                         },
                         showEmojiPicker = showEmojiPicker,
                         onHideEmojiPicker = { showEmojiPicker = false },
@@ -843,9 +919,9 @@ fun CommentScreen(
             }
         }
         if (showPageTurnFab) {
-            PageTurnFab(
-                preferenceName = "fabPageTurnComment",
-            )
+            Box(Modifier.matchParentSize().padding(bottom = AppDimens.Space64)) {
+                PageTurnFab(preferenceName = "fabPageTurnComment", viewportTarget = pageTurnTarget)
+            }
         }
     }
 }

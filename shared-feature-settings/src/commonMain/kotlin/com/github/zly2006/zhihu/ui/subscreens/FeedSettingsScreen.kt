@@ -38,7 +38,6 @@ val FEED_SETTINGS_KEYS: Set<String> = setOf(
     "recommendationMode",
     "loginForRecommendation",
     "showFeedThumbnail",
-    "showRefreshFab",
     AUTO_REFRESH_HOME_ON_STARTUP_PREFERENCE_KEY,
 )
 
@@ -84,14 +83,6 @@ fun FeedSettingsScreen(setting: String?) {
                 checked = showFeedThumbnail,
                 onCheckedChange = { showFeedThumbnail = it },
                 settingKey = "showFeedThumbnail",
-            )
-            var showRefreshFab by rememberSetting(settings, "showRefreshFab", true)
-            SettingItemWithSwitch(
-                title = { Text(SettingsStrings.showRefreshButton) },
-                description = { Text(SettingsStrings.showRefreshButtonDescription) },
-                checked = showRefreshFab,
-                onCheckedChange = { showRefreshFab = it },
-                settingKey = "showRefreshFab",
             )
             var autoRefreshHomeOnStartup by rememberSetting(settings, AUTO_REFRESH_HOME_ON_STARTUP_PREFERENCE_KEY, true)
             SettingItemWithSwitch(

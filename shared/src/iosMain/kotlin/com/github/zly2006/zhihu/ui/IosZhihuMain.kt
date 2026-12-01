@@ -50,7 +50,7 @@ import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.ReadingPlayerHost
 import com.github.zly2006.zhihu.theme.ZhihuTheme
 import com.github.zly2006.zhihu.ui.components.AppStartupSplash
-import com.github.zly2006.zhihu.ui.components.ReadingPageTurnKeyboardHost
+import com.github.zly2006.zhihu.ui.components.AppKeyboardShortcutsHost
 import com.github.zly2006.zhihu.ui.components.ReadingPageTurnKeyboardScope
 import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
 import com.github.zly2006.zhihu.ui.components.PageTurnDispatcher
@@ -125,7 +125,7 @@ private fun makeIosContentController(onImmersiveChanged: (Boolean) -> Unit): UIV
                 WindowUserMessageHost {
                     SystemUpdateAutoCheck()
                     ContinuousUsageReminderHost()
-                    ReadingPageTurnKeyboardHost {
+                    AppKeyboardShortcutsHost {
                         Box(Modifier.fillMaxSize()) {
                             NativeFileDeliveryHost {
                                 CompositionLocalProvider(LocalAccountQrConfirmationOpener provides rememberAccountQrConfirmationOpener()) {

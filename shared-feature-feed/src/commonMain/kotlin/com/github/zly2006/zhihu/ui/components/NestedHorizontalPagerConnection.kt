@@ -111,8 +111,13 @@ fun rememberNestedHorizontalPagerConnection(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (available.x == 0f) {
+                    // 子分页用尽横向速度后，下一次滚动仍须从子分页判定；不干预纵向 fling。
+                    if (consumed.y == 0f && available.y == 0f) parentDragActive = false
+                    return Velocity.Zero
+                }
                 val shouldSettle = parentDragActive || parentState.isBetweenPages()
-                if (available.x == 0f || !(shouldSettle || shouldParentHandleFling(available.x))) {
+                if (!shouldSettle && !shouldParentHandleFling(available.x)) {
                     return Velocity.Zero
                 }
                 settleParent(available.x)

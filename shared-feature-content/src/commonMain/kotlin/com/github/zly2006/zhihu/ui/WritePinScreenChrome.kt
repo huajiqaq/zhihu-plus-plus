@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import com.github.zly2006.zhihu.editor.isImagePickerSupported
 import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.components.AppBottomSheetState
 import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppCompactTopBar
 import com.github.zly2006.zhihu.ui.components.AppDimens
@@ -199,11 +199,10 @@ internal fun WritePinScaffold(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WritePinOverlays(
     showPreviewSheet: Boolean,
-    previewSheetState: SheetState,
+    previewSheetState: AppBottomSheetState,
     previewUseWebView: Boolean,
     isPreviewLoading: Boolean,
     previewHtml: String?,

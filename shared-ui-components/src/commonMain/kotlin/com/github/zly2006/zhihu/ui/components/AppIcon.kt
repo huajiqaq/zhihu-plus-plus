@@ -17,10 +17,16 @@
 
 package com.github.zly2006.zhihu.ui.components
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -42,6 +48,16 @@ fun AppIcon(
         modifier = modifier,
         tint = tint,
     )
+}
+
+@Composable
+fun AppVerticalChevron(up: Boolean, contentDescription: String?, tint: Color = LocalContentColor.current) {
+    if (settingSkinIsMiuix()) {
+        // Miuix 的 Expand 图标表示全屏；纵向操作使用原生箭头。
+        AppIcon(Icons.Default.KeyboardArrowRight, contentDescription, Modifier.rotate(if (up) -90f else 90f), tint)
+    } else {
+        AppIcon(if (up) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription, Modifier.size(AppDimens.IconSizeMedium), tint)
+    }
 }
 
 @Composable

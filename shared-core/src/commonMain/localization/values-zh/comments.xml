@@ -16,7 +16,6 @@
     <string name="no_comments">暂无评论</string>
     <string name="no_replies">暂无回复</string>
     <string name="view_pin">查看想法</string>
-    <string name="forward_full_text">全文</string>
     <string name="forward_image">转发图片 %1$d</string>
     <plurals name="forward_all_comments">
         <item quantity="other">查看全部 %1$d 条评论</item>

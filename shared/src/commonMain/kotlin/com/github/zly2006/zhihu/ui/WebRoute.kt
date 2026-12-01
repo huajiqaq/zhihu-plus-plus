@@ -22,12 +22,11 @@ import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
 import com.github.zly2006.zhihu.navigation.CollectionContent
 import com.github.zly2006.zhihu.navigation.Collections
-import com.github.zly2006.zhihu.navigation.History
+import com.github.zly2006.zhihu.navigation.HistoryRoute
 import com.github.zly2006.zhihu.navigation.Login
 import com.github.zly2006.zhihu.navigation.MainTabs
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.Notification
-import com.github.zly2006.zhihu.navigation.OnlineHistoryRoute
 import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.navigation.Pin
 import com.github.zly2006.zhihu.navigation.Question
@@ -77,14 +76,22 @@ internal data class WebRoute(
     }
 }
 
-private val tabPages = listOf(MainTabPage.HomePage, MainTabPage.FollowPage, MainTabPage.HotListPage, MainTabPage.DailyPage, MainTabPage.MyCollectionsPage, MainTabPage.AccountPage)
+private val tabPages = listOf(
+    MainTabPage.HomePage,
+    MainTabPage.FollowPage,
+    MainTabPage.HotListPage,
+    MainTabPage.DailyPage,
+    MainTabPage.HistoryPage,
+    MainTabPage.MyCollectionsPage,
+    MainTabPage.AccountPage,
+)
 
 private fun canPair(source: NavDestination, page: NavDestination) =
     (source.isListPaneDestination() && page.opensInDetailPane()) || (source.isDetailPaneDestination() && page is Question)
 
 private val fixedPages = mapOf(
-    "history" to OnlineHistoryRoute,
-    "history/local" to History,
+    "history" to HistoryRoute(),
+    "history/local" to HistoryRoute(local = true),
     "login" to Login,
     "notifications" to Notification,
     "notifications/invitations" to Notification.Invitations,

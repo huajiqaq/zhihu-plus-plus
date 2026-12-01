@@ -19,44 +19,44 @@ package com.github.zly2006.zhihu.ui.article
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.ui.components.AppBottomSheet
-import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.AppBottomSheetState
+import com.github.zly2006.zhihu.ui.components.AppDimens
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun ArticleActionsMenuHost(
     showMenu: Boolean,
     onDismissRequest: () -> Unit,
-    sheetState: SheetState,
+    sheetState: AppBottomSheetState,
     content: @Composable () -> Unit,
 ) {
     if (!showMenu) return
-    if (settingSkinIsMiuix()) {
-        MiuixArticleActionsMenuHost(onDismissRequest, content)
-    } else {
-        AppBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                content()
-            }
+    val scrollState = rememberScrollState()
+    AppBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.testTag("article_actions_menu"),
+        sheetState = sheetState,
+        title = ContentStrings.moreOptions,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(scrollState)
+                .padding(AppDimens.Space8),
+        ) {
+            content()
         }
     }
 }
-
-@Composable
-internal expect fun MiuixArticleActionsMenuHost(
-    onDismissRequest: () -> Unit,
-    content: @Composable () -> Unit,
-)

@@ -80,6 +80,7 @@ import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
 import com.github.zly2006.zhihu.ui.components.AppPullToRefreshBox
+import com.github.zly2006.zhihu.ui.components.emptyRefreshViewport
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTextButton
@@ -318,17 +319,19 @@ fun DailyScreen(
             AppPullToRefreshBox(
                 isRefreshing = viewModel.isLoading && viewModel.sections.isNotEmpty(),
                 onRefresh = doRefresh,
-                contentPadding = PaddingValues(top = scaffoldPadding.calculateTopPadding()),
+                contentPadding = PaddingValues(top = scaffoldPadding.calculateTopPadding(), bottom = bottomInset),
+                refreshEnabled = !viewModel.isLoading,
+                scrollState = listState.takeIf { viewModel.sections.isNotEmpty() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-            ) {
+            ) { contentPadding ->
                 when {
                     viewModel.isLoading && viewModel.sections.isEmpty() -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = scaffoldPadding.calculateTopPadding(), bottom = bottomInset)
+                                .padding(contentPadding)
                                 .testTag(DAILY_SCREEN_LOADING_TAG),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -351,7 +354,8 @@ fun DailyScreen(
                         AppEmptyState(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = scaffoldPadding.calculateTopPadding(), bottom = bottomInset)
+                                .padding(contentPadding)
+                                .emptyRefreshViewport()
                                 .testTag(DAILY_SCREEN_ERROR_TAG),
                             icon = Icons.Default.Refresh,
                             title = FeedStrings.dailyLoadFailed,
@@ -369,7 +373,8 @@ fun DailyScreen(
                         AppEmptyState(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = scaffoldPadding.calculateTopPadding(), bottom = bottomInset)
+                                .padding(contentPadding)
+                                .emptyRefreshViewport()
                                 .testTag(DAILY_SCREEN_EMPTY_TAG),
                             icon = Icons.Default.DateRange,
                             title = FeedStrings.dailyEmpty,
@@ -388,10 +393,7 @@ fun DailyScreen(
                                 .appPageTitleBarScroll(titleBarScrollState)
                                 .pageTurnViewportWithGuide(pageTurnTarget)
                                 .testTag(DAILY_SCREEN_LIST_TAG),
-                            contentPadding = PaddingValues(
-                                top = scaffoldPadding.calculateTopPadding(),
-                                bottom = bottomInset,
-                            ),
+                            contentPadding = contentPadding,
                         ) {
                             viewModel.error?.let { error ->
                                 item("daily_refresh_error") {

@@ -17,8 +17,12 @@
 
 package com.github.zly2006.zhihu.viewmodel.feed
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import com.github.zly2006.zhihu.data.Feed
 import com.github.zly2006.zhihu.data.FeedDisplayItem
+import com.github.zly2006.zhihu.data.HotListFeed
+import com.github.zly2006.zhihu.data.flattenFeeds
 import com.github.zly2006.zhihu.viewmodel.FeedDisplaySettings
 
 class HotListViewModel : BaseFeedViewModel() {
@@ -29,8 +33,17 @@ class HotListViewModel : BaseFeedViewModel() {
         allowGuestAccess = true
     }
 
+    /** 原始响应的次序不会因内容过滤后的可见条目而改变。 */
+    val ranks by derivedStateOf { hotListRanks(allData) }
+
     override fun createDisplayItem(settings: FeedDisplaySettings, feed: Feed): FeedDisplayItem = super.createDisplayItem(settings, feed).copy(
         authorName = null,
         avatarSrc = null,
     )
+}
+
+internal fun hotListRanks(feeds: List<Feed>): Map<String, Int> = buildMap {
+    feeds.flattenFeeds().filterIsInstance<HotListFeed>().forEachIndexed { index, feed ->
+        if (feed.id !in this) put(feed.id, index + 1)
+    }
 }

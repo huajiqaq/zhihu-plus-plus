@@ -47,11 +47,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.data.FeedDisplayItem
@@ -74,6 +76,7 @@ import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.DraggableRefreshButton
+import com.github.zly2006.zhihu.ui.components.emptyRefreshViewport
 import com.github.zly2006.zhihu.viewmodel.CollectionContentEnvironment
 import com.github.zly2006.zhihu.viewmodel.CollectionContentViewModel
 import com.github.zly2006.zhihu.viewmodel.CollectionsViewModel
@@ -294,16 +297,29 @@ fun CollectionBrowseScreen(
                     content = {},
                 )
             }
-            collections.isEmpty() && (useLocalCollections || collectionsViewModel.isEnd) -> {
-                AppEmptyState(
-                    title = ContentStrings.noCollections,
-                    description = ContentStrings.noCollectionsHelp,
-                    icon = Icons.Filled.Folder,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .testTag(COLLECTION_BROWSE_EMPTY_COLLECTIONS_TAG),
-                )
+            collections.isEmpty() && (useLocalCollections || collectionsViewModel.isEnd || collectionsViewModel.isRefreshingPage) -> {
+                @Composable
+                fun EmptyCollections(modifier: Modifier) {
+                    AppEmptyState(
+                        title = ContentStrings.noCollections,
+                        description = ContentStrings.noCollectionsHelp,
+                        icon = Icons.Filled.Folder,
+                        modifier = modifier.testTag(COLLECTION_BROWSE_EMPTY_COLLECTIONS_TAG),
+                    )
+                }
+                if (useLocalCollections) {
+                    EmptyCollections(Modifier.fillMaxSize().padding(innerPadding))
+                } else {
+                    AppPullToRefreshBox(
+                        isRefreshing = collectionsViewModel.isRefreshingPage,
+                        refreshEnabled = isActive && !collectionsViewModel.isLoading,
+                        onRefresh = { collectionsViewModel.refresh(environment) },
+                        modifier = Modifier.fillMaxSize().padding(innerPadding),
+                        contentPadding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+                    ) { listPadding ->
+                        EmptyCollections(Modifier.fillMaxSize().padding(listPadding).emptyRefreshViewport())
+                    }
+                }
             }
             contentViewModel == null -> {
                 Box(
@@ -316,30 +332,19 @@ fun CollectionBrowseScreen(
                 }
             }
             else -> {
-                AppPullToRefreshBox(
-                    isRefreshing = collectionsViewModel.isLoading || contentViewModel.isLoading,
-                    onRefresh = {
-                        if (!useLocalCollections) {
-                            collectionsViewModel.refresh(environment)
-                            if (randomMode) {
-                                randomSeed = Random.nextInt()
-                            } else {
-                                contentViewModel.refresh(contentEnvironment)
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .testTag(COLLECTION_BROWSE_PULL_TO_REFRESH_TAG),
-                ) {
-                    if (contentViewModel.allData.isEmpty() && contentViewModel.isEnd) {
+                val showEmptyState = contentViewModel.allData.isEmpty() && contentViewModel.isEnd
+                val viewportPadding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current)
+                val modifier = Modifier.fillMaxSize().padding(innerPadding)
+                val content: @Composable (PaddingValues) -> Unit = { refreshPadding ->
+                    if (showEmptyState) {
                         AppEmptyState(
                             title = selectedCollection?.title ?: contentViewModel.title,
                             description = ContentStrings.emptyCollectionHelp,
                             icon = Icons.Filled.Folder,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .padding(refreshPadding)
+                                .then(if (useLocalCollections) Modifier else Modifier.emptyRefreshViewport())
                                 .testTag(COLLECTION_BROWSE_EMPTY_CONTENT_TAG),
                         )
                     } else {
@@ -349,6 +354,7 @@ fun CollectionBrowseScreen(
                             collectionId = selectedCollectionId.orEmpty(),
                             modifier = Modifier.fillMaxSize(),
                             listState = listState,
+                            contentPadding = refreshPadding,
                             tagPrefix = "collection_browse",
                             displayItems = orderedDisplayItems,
                             header = {
@@ -368,6 +374,7 @@ fun CollectionBrowseScreen(
                         DraggableRefreshButton(
                             modifier = Modifier.testTag(COLLECTION_BROWSE_RANDOM_REFRESH_BUTTON_TAG),
                             preferenceName = "collectionRandomRefresh",
+                            initiallyOnLeft = !useLocalCollections && LocalLayoutDirection.current == LayoutDirection.Ltr,
                             onClick = {
                                 randomSeed = Random.nextInt()
                             },
@@ -379,6 +386,20 @@ fun CollectionBrowseScreen(
                             }
                         }
                     }
+                }
+                if (useLocalCollections) {
+                    Box(modifier) { content(viewportPadding) }
+                } else {
+                    AppPullToRefreshBox(
+                        isRefreshing = collectionsViewModel.isLoading || contentViewModel.isLoading,
+                        scrollState = listState.takeUnless { showEmptyState },
+                        contentPadding = viewportPadding,
+                        onRefresh = {
+                            collectionsViewModel.refresh(environment)
+                            if (randomMode) randomSeed = Random.nextInt() else contentViewModel.refresh(contentEnvironment)
+                        },
+                        modifier = modifier.testTag(COLLECTION_BROWSE_PULL_TO_REFRESH_TAG),
+                    ) { content(it) }
                 }
             }
         }

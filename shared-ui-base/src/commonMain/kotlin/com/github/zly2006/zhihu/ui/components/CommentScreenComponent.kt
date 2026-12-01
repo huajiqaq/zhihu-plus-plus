@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -48,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -75,6 +78,9 @@ import kotlinx.serialization.encodeToString
 
 /** Android 的系统栏和 IME 由评论窗口布局共同避让，不能依赖底层 Activity 的 adjustResize。 */
 internal expect val commentDialogProperties: DialogProperties
+
+/** 只决定评论编辑器是否另开面板，不改变根评论和子评论列表的呈现。 */
+internal expect fun prefersCommentComposerSheet(): Boolean
 
 /** 独立评论窗口的菜单留在自身 Scaffold；移动端 IME 返回由独立编辑窗口处理。 */
 @Composable
@@ -124,7 +130,9 @@ private fun CommentDialogSheet(
                         .fillMaxWidth()
                         .fillMaxHeight(0.92f),
                 ) {
-                    content(emojiPickerState)
+                    CompositionLocalProvider(LocalPageTurnPane provides null) {
+                        content(emojiPickerState)
+                    }
                 }
             }
         }
@@ -139,6 +147,7 @@ fun CommentScreenComponent(
     content: NavDestination,
     isZhPlusAuthorContent: Boolean = false,
     commentSegments: Map<String, com.github.zly2006.zhihu.util.SegmentHighlightSpan> = emptyMap(),
+    threads: CommentThreadState = rememberCommentThreadState(content),
     rootHeader: (@Composable () -> Unit)? = null,
 ) {
     val settings = rememberSettingsStore()
@@ -177,9 +186,7 @@ fun CommentScreenComponent(
     var pendingChildComment by remember(contentStateKey) {
         mutableStateOf<DataHolder.Comment?>(null)
     }
-    var commentDrafts by rememberSaveable(contentStateKey) {
-        mutableStateOf<Map<String, String>>(emptyMap())
-    }
+    var childReplyRestriction by rememberSaveable(contentStateKey) { mutableStateOf<String?>(null) }
     val commentClient = rememberZhihuAccountStore().client
     val tabState = rememberSaveable(contentStateKey, commentClient, pendingCommentId) { mutableStateOf(CommentPanelTab.Normal) }
     var rootListResetToken by rememberSaveable(contentStateKey) { mutableIntStateOf(0) }
@@ -223,14 +230,6 @@ fun CommentScreenComponent(
         childListResetToken += 1
     }
 
-    fun updateCommentDraft(key: String, value: String) {
-        commentDrafts = if (value.isEmpty()) {
-            commentDrafts - key
-        } else {
-            commentDrafts + (key to value)
-        }
-    }
-
     val voicePlayer = rememberVoiceCommentPlayer()
     CompositionLocalProvider(LocalVoiceCommentPlayer provides voicePlayer) {
         if (commentsVisible) {
@@ -239,15 +238,16 @@ fun CommentScreenComponent(
                     content = { content },
                     onDismiss = ::dismissRootComments,
                     initialCommentId = pendingCommentId,
-                    onChildCommentClick = { commentItem ->
+                    onChildCommentClick = { commentItem, restriction ->
                         if (commentItem.clickTarget != null) {
                             pendingChildComment = null
+                            childReplyRestriction = restriction
                             activeChildComment = commentItem
                         }
                     },
-                    commentInput = commentDrafts[contentStateKey].orEmpty(),
-                    onCommentInputChange = { updateCommentDraft(contentStateKey, it) },
+                    threads = threads,
                     listState = rootListState,
+                    readOnly = isZhPlusAuthorContent && !authorCommentPolicyAcknowledged,
                     commentSegments = commentSegments,
                     tabState = tabState,
                     sentenceListState = sentenceListState,
@@ -259,6 +259,7 @@ fun CommentScreenComponent(
                     showPageTurnFab = content is Pin,
                     onInitialChildCommentResolved = { rootComment, childComment ->
                         pendingChildComment = childComment
+                        childReplyRestriction = null
                         activeChildComment = rootComment
                     },
                     rootHeader = rootHeader,
@@ -268,16 +269,17 @@ fun CommentScreenComponent(
             }
         }
 
-        if (commentsVisible && activeChildComment != null && childTarget != null && childDraftKey != null) {
+        if (commentsVisible && activeChildComment != null && childTarget != null) {
             CommentDialogSheet(onDismissRequest = ::dismissChildComments) { emojiPickerState ->
                 CommentScreen(
                     content = { childTarget },
                     onDismiss = ::dismissChildComments,
                     activeCommentItem = activeChildComment,
-                    onChildCommentClick = { },
-                    commentInput = commentDrafts[childDraftKey].orEmpty(),
-                    onCommentInputChange = { updateCommentDraft(childDraftKey, it) },
+                    onChildCommentClick = { _, _ -> },
+                    threads = threads,
+                    parentReplyRestriction = childReplyRestriction,
                     listState = childListState,
+                    readOnly = isZhPlusAuthorContent && !authorCommentPolicyAcknowledged,
                     commentSegments = commentSegments,
                     initialComment = pendingChildComment,
                     pageTurnEnabled = childTarget.article is Article || childTarget.article is Pin,
@@ -290,41 +292,65 @@ fun CommentScreenComponent(
     }
 
     if (commentsVisible && isZhPlusAuthorContent && !authorCommentPolicyAcknowledged) {
-        AppAlertDialog(
-            modifier = Modifier.testTag(ZH_PLUS_AUTHOR_COMMENT_POLICY_DIALOG_TAG),
-            onDismissRequest = {},
-            title = { Text(CommentsStrings.commentGuidelines) },
-            text = {
-                Column {
-                    Text(
-                        CommentsStrings.commentGuidelinesFeedback,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = CommentsStrings.commentGuidelinesTopic,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            },
-            confirmButton = {
-                AppTextButton(
-                    modifier = Modifier.testTag(ZH_PLUS_AUTHOR_COMMENT_POLICY_CONFIRM_TAG),
-                    onClick = {
-                        settings.putBoolean(ZH_PLUS_AUTHOR_COMMENT_POLICY_ACKNOWLEDGED_KEY, true)
-                        authorCommentPolicyAcknowledged = true
-                    },
-                ) {
-                    Text(CommentsStrings.acknowledgeGuidelines)
-                }
-            },
-        )
+        CommentAuthorPolicyDialog { authorCommentPolicyAcknowledged = true }
     }
+}
+
+@Composable
+internal fun CommentAuthorPolicyDialog(onAcknowledged: () -> Unit) {
+    val settings = rememberSettingsStore()
+    AppAlertDialog(
+        modifier = Modifier.testTag(ZH_PLUS_AUTHOR_COMMENT_POLICY_DIALOG_TAG),
+        onDismissRequest = {},
+        title = { Text(CommentsStrings.commentGuidelines) },
+        text = {
+            Column {
+                Text(CommentsStrings.commentGuidelinesFeedback)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = CommentsStrings.commentGuidelinesTopic,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+        confirmButton = {
+            AppTextButton(
+                modifier = Modifier.testTag(ZH_PLUS_AUTHOR_COMMENT_POLICY_CONFIRM_TAG),
+                onClick = {
+                    settings.putBoolean(ZH_PLUS_AUTHOR_COMMENT_POLICY_ACKNOWLEDGED_KEY, true)
+                    onAcknowledged()
+                },
+            ) {
+                Text(CommentsStrings.acknowledgeGuidelines)
+            }
+        },
+    )
 }
 
 const val ZH_PLUS_AUTHOR_COMMENT_POLICY_ACKNOWLEDGED_KEY = "zhPlusAuthorCommentPolicyAcknowledged"
 const val ZH_PLUS_AUTHOR_COMMENT_POLICY_DIALOG_TAG = "zh_plus_author_comment_policy_dialog"
 const val ZH_PLUS_AUTHOR_COMMENT_POLICY_CONFIRM_TAG = "zh_plus_author_comment_policy_confirm"
+
+/** 按线程共享草稿；只在当前账号会话沿用实际浏览时读到的禁评状态。 */
+class CommentThreadState internal constructor(private val drafts: MutableMap<String, TextFieldState>) {
+    internal val closedThreads = mutableStateMapOf<String, String>()
+    internal fun draftFor(thread: NavDestination): TextFieldState = drafts.getOrPut(thread.commentThreadKey()) { TextFieldState() }
+    internal fun closedMessage(thread: NavDestination): String? = closedThreads[thread.commentThreadKey()]
+        ?: (thread as? CommentHolder)?.let { closedThreads[it.article.commentThreadKey()] }
+}
+
+@Composable
+internal fun rememberCommentThreadState(content: NavDestination): CommentThreadState {
+    val key = content.commentThreadKey()
+    val drafts = rememberSaveable(key, saver = commentDraftsSaver) { mutableMapOf<String, TextFieldState>() }
+    return remember(key, rememberZhihuAccountStore().client) { CommentThreadState(drafts) }
+}
+
+private val commentDraftsSaver = Saver<MutableMap<String, TextFieldState>, Map<String, String>>(
+    save = { drafts -> drafts.mapValues { it.value.text.toString() }.filterValues(String::isNotEmpty) },
+    restore = { drafts -> drafts.mapValues { (_, text) -> TextFieldState(text, TextRange(text.length)) }.toMutableMap() },
+)
 
 private val activeChildCommentSaver = Saver<MutableState<CommentItem?>, List<String>>(
     save = { state ->

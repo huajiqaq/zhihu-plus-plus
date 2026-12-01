@@ -123,6 +123,7 @@
     <string name="topic_stats">Views: %1$s · Discussions: %2$s</string>
     <string name="trending_description">What’s popular right now</string>
     <string name="trending_list">Trending</string>
+    <string name="trending_rank">Rank %1$d</string>
     <string name="trending_searches">Trending searches</string>
     <string name="trending_searches_disabled">Trending searches are hidden. Turn them on again in Navigation and interaction › Search.</string>
     <string name="unnamed_member">this member</string>

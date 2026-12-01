@@ -38,7 +38,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
-/** Web 的上传事务在请求桥闭包内执行；其他宿主沿用现有 OSS 实现。 */
+/** 所有宿主复用相同的图片申请、OSS 上传与状态轮询。 */
 expect suspend fun uploadZhihuImage(
     environment: ZhihuApiEnvironment,
     bytes: ByteArray,

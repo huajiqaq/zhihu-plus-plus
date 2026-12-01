@@ -33,7 +33,7 @@ import io.ktor.http.Url
 fun rememberMarkdownImageModel(url: String): Any {
     val context = LocalPlatformContext.current
     val accountStore = rememberZhihuAccountStore()
-    if (accountStore.usesBrowserSession) {
+    if (accountStore.isBrowserPlatform) {
         return remember(context, url) { ImageRequest.Builder(context).data(url).build() }
     }
     val accounts by accountStore.accountsState.collectAsState()

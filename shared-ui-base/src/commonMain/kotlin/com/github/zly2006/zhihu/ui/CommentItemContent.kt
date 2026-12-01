@@ -20,11 +20,10 @@ package com.github.zly2006.zhihu.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,8 +52,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,8 +68,12 @@ import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberWebViewUrlOpener
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
+import com.github.zly2006.zhihu.ui.components.AppDimens
+import com.github.zly2006.zhihu.ui.components.AppIcon
+import com.github.zly2006.zhihu.ui.components.LocalFeedItemSurfaceColor
 import com.github.zly2006.zhihu.ui.components.RecordedVoiceComment
 import com.github.zly2006.zhihu.ui.components.VoiceCommentPlayer
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.ui.subscreens.PREF_FONT_SIZE
 import com.github.zly2006.zhihu.ui.subscreens.PREF_LINE_HEIGHT
 import com.github.zly2006.zhihu.util.twoDigitString
@@ -101,169 +110,182 @@ internal fun CommentItem(
             name = commentData.author.name,
             urlToken = commentData.author.urlToken,
         )
-    var showMoreMenu by remember(commentData.id) { mutableStateOf(false) }
     var isContentExpanded by rememberSaveable(commentData.id, commentData.content) { mutableStateOf(false) }
     var collapsedTextOverflows by remember(commentData.content) { mutableStateOf(false) }
     var collapsedTextHeight by remember(commentData.content) { mutableIntStateOf(0) }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            AsyncImage(
-                model = commentData.author.avatarUrl,
-                contentDescription = CommentsStrings.avatar,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(onClickLabel = CommentsStrings.openProfile) { navigator.onNavigate(authorPerson) },
-                contentScale = ContentScale.Crop,
+    CommentRowLayout(
+        tag = "comment_${commentData.id}",
+        avatarUrl = commentData.author.avatarUrl,
+        onAvatarClick = { navigator.onNavigate(authorPerson) },
+        time = commentData.createdTime,
+        region = commentData.commentTag.firstOrNull { it.type == "ip_info" }?.text,
+        modifier = modifier,
+        actions = {
+            CommentItemActions(
+                id = commentData.id,
+                onDelete = onDelete,
+                deleteEnabled = !readOnly,
+                onReport = { openWebUrl(reportUrl(commentData.id, "comment")) },
+                isLiked = isLiked,
+                likeCount = likeCount,
+                onLike = toggleLike.takeIf { !readOnly && !isLikeLoading },
+                replyCount = commentData.childCommentCount,
+                replyDescription = if (readOnly && onChildCommentClick != null) CommentsStrings.viewReplies else CommentsStrings.reply,
+                onReplies = onChildCommentClick?.let { { it(comment) } },
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(
-                verticalArrangement = Arrangement.Top,
-                modifier = Modifier,
-            ) {
-                CommentItemHeader(
-                    comment = comment,
-                    authorPerson = authorPerson,
-                    quotedSentence = quotedSentence,
-                    onNavigate = navigator.onNavigate,
+        },
+    ) {
+        CommentItemHeader(
+            comment = comment,
+            authorPerson = authorPerson,
+            quotedSentence = quotedSentence,
+            onNavigate = navigator.onNavigate,
+        )
+        val document = remember(commentData.content) { Ksoup.parseBodyFragment(commentData.content) }
+        val commentImages = remember(commentData.content) {
+            document.select("a.comment_img, a.comment_gif").mapNotNull { element ->
+                val url = element.attr("href").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                CommentImageItem(
+                    url = url,
+                    width = element.attr("data-width").toIntOrNull() ?: 0,
+                    height = element.attr("data-height").toIntOrNull() ?: 0,
                 )
-                val document = remember(commentData.content) { Ksoup.parseBodyFragment(commentData.content) }
-                val commentImages = remember(commentData.content) {
-                    document.select("a.comment_img, a.comment_gif").mapNotNull { element ->
-                        val url = element.attr("href").takeIf(String::isNotBlank) ?: return@mapNotNull null
-                        CommentImageItem(
-                            url = url,
-                            width = element.attr("data-width").toIntOrNull() ?: 0,
-                            height = element.attr("data-height").toIntOrNull() ?: 0,
-                        )
-                    }
-                }
-                val commentStickers = remember(commentData.content) {
-                    document.select("a.comment_sticker").mapNotNull { it.attr("href").takeIf(String::isNotBlank) }
-                }
-                val emojisUsed = remember { mutableSetOf<String>() }
-                val uriHandler by rememberUpdatedState(LocalUriHandler.current)
-                val linkSkin = LocalAppSkinTokens.current
-                val linkBackground = MaterialTheme.colorScheme.surfaceContainerLow
-                val accentLuminance = linkSkin.primary.luminance()
-                val backgroundLuminance = linkBackground.luminance()
-                val linkContrast = (maxOf(accentLuminance, backgroundLuminance) + 0.05f) / (minOf(accentLuminance, backgroundLuminance) + 0.05f)
-                val linkColor = if (linkContrast >= 4.5f) linkSkin.primary else linkSkin.onSurface
-                val string = remember(commentData.content, linkColor) {
-                    emojisUsed.clear()
-                    buildAnnotatedString {
-                        val stripped = document.body().clone()
-                        stripped.select("a.comment_img").forEach { it.remove() }
-                        stripped.select("a.comment_gif").forEach { it.remove() }
-                        stripped.select("a.comment_sticker").forEach { it.remove() }
-                        dfsSimple(
-                            node = stripped,
-                            onOpenLink = { uriHandler.openUri(it) },
-                            linkColor = linkColor,
-                            componentUsed = emojisUsed,
-                        )
-                    }
-                }
-
-                val inlineContent = rememberCommentEmojiInlineContent(emojisUsed)
-
-                Column(modifier = Modifier.animateContentSize()) {
-                    val settings = rememberSettingsStore()
-                    val fontSizePercent by rememberObservedSetting(settings, PREF_FONT_SIZE) { getInt(PREF_FONT_SIZE, 100) }
-                    val lineHeightPercent by rememberObservedSetting(settings, PREF_LINE_HEIGHT) { getInt(PREF_LINE_HEIGHT, 160) }
-                    val density = LocalDensity.current
-                    val canExpand = commentData.canUnfold &&
-                        (collapsedTextOverflows || commentImages.isNotEmpty() || commentStickers.isNotEmpty() || commentData.voiceInfo != null)
-                    val isFolded = canExpand && !isContentExpanded
-                    CommentItemText(
-                        commentId = commentData.id,
-                        string = string,
-                        inlineContent = inlineContent,
-                        fontSizePercent = fontSizePercent,
-                        lineHeightPercent = lineHeightPercent,
-                        density = density,
-                        canExpand = canExpand,
-                        isFolded = isFolded,
-                        collapsedTextHeight = collapsedTextHeight,
-                        isContentExpanded = isContentExpanded,
-                        onTextLayout = { layout ->
-                            collapsedTextOverflows = layout.lineCount > 2
-                            collapsedTextHeight = layout.getLineBottom(minOf(1, layout.lineCount - 1)).toInt()
-                        },
-                        onToggleExpanded = { isContentExpanded = !isContentExpanded },
-                    )
-                    CommentItemMedia(
-                        comment = comment,
-                        commentImages = commentImages,
-                        commentStickers = commentStickers,
-                        isFolded = isFolded,
-                        localVoice = localVoice,
-                        voicePlayer = voicePlayer,
-                    )
-                }
+            }
+        }
+        val commentStickers = remember(commentData.content) {
+            document.select("a.comment_sticker").mapNotNull { it.attr("href").takeIf(String::isNotBlank) }
+        }
+        val emojisUsed = remember { mutableSetOf<String>() }
+        val uriHandler by rememberUpdatedState(LocalUriHandler.current)
+        val linkSkin = LocalAppSkinTokens.current
+        val linkBackground = LocalFeedItemSurfaceColor.current
+        val accentLuminance = linkSkin.primary.luminance()
+        val backgroundLuminance = linkBackground.luminance()
+        val linkContrast = (maxOf(accentLuminance, backgroundLuminance) + 0.05f) / (minOf(accentLuminance, backgroundLuminance) + 0.05f)
+        val linkColor = if (linkContrast >= 4.5f) linkSkin.primary else linkSkin.onSurface
+        val string = remember(commentData.content, linkColor) {
+            emojisUsed.clear()
+            buildAnnotatedString {
+                val stripped = document.body().clone()
+                stripped.select("a.comment_img").forEach { it.remove() }
+                stripped.select("a.comment_gif").forEach { it.remove() }
+                stripped.select("a.comment_sticker").forEach { it.remove() }
+                dfsSimple(
+                    node = stripped,
+                    onOpenLink = { uriHandler.openUri(it) },
+                    linkColor = linkColor,
+                    componentUsed = emojisUsed,
+                )
             }
         }
 
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 44.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            val formattedTime = remember(commentData.createdTime) {
-                formatCommentTime(commentData.createdTime)
-            }
+        val inlineContent = rememberCommentEmojiInlineContent(emojisUsed)
 
-            Text(
-                text = formattedTime,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(modifier = Modifier.animateContentSize()) {
+            val density = LocalDensity.current
+            val canExpand = commentData.canUnfold &&
+                (collapsedTextOverflows || commentImages.isNotEmpty() || commentStickers.isNotEmpty() || commentData.voiceInfo != null)
+            val isFolded = canExpand && !isContentExpanded
+            CommentItemText(
+                commentId = commentData.id,
+                string = string,
+                inlineContent = inlineContent,
+                textStyle = commentBodyTextStyle(),
+                density = density,
+                canExpand = canExpand,
+                isFolded = isFolded,
+                collapsedTextHeight = collapsedTextHeight,
+                isContentExpanded = isContentExpanded,
+                onTextLayout = { layout ->
+                    collapsedTextOverflows = layout.lineCount > 2
+                    collapsedTextHeight = layout.getLineBottom(minOf(1, layout.lineCount - 1)).toInt()
+                },
+                onToggleExpanded = { isContentExpanded = !isContentExpanded },
             )
-
-            val ipInfo = comment.item.commentTag
-                .firstOrNull {
-                    it.type == "ip_info"
-                }?.text
-            if (ipInfo != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Text(
-                    text = ipInfo,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            CommentItemActions(
+            CommentItemMedia(
                 comment = comment,
-                readOnly = readOnly,
-                showMoreMenu = showMoreMenu,
-                onShowMoreMenu = { showMoreMenu = true },
-                onDismissMoreMenu = { showMoreMenu = false },
-                onDelete = onDelete?.let { delete ->
-                    {
-                        showMoreMenu = false
-                        delete()
-                    }
-                },
-                onReport = {
-                    showMoreMenu = false
-                    openWebUrl(reportUrl(commentData.id, "comment"))
-                },
-                isLiked = isLiked,
-                likeCount = likeCount,
-                isLikeLoading = isLikeLoading,
-                toggleLike = toggleLike,
-                onChildCommentClick = onChildCommentClick,
+                commentImages = commentImages,
+                commentStickers = commentStickers,
+                isFolded = isFolded,
+                localVoice = localVoice,
+                voicePlayer = voicePlayer,
             )
         }
     }
+}
+
+/** 普通评论与转发共用头像列和正文起点；元信息较长时动作整组换行，保持右端对齐。 */
+@Composable
+internal fun CommentRowLayout(
+    tag: String,
+    avatarUrl: String?,
+    onAvatarClick: (() -> Unit)?,
+    time: Long?,
+    region: String?,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val skin = LocalAppSkinTokens.current
+    val avatarSize = AppDimens.AvatarSizeMedium
+    val gap = AppDimens.Space8
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.size(avatarSize).testTag("${tag}_avatar").then(
+                    if (onAvatarClick != null) {
+                        Modifier.contentClickable(onClickLabel = CommentsStrings.openProfile, shape = CircleShape, onClick = onAvatarClick)
+                    } else {
+                        Modifier.clip(CircleShape)
+                    },
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!avatarUrl.isNullOrBlank()) {
+                    AsyncImage(avatarUrl, CommentsStrings.avatar, Modifier.size(avatarSize), contentScale = ContentScale.Crop)
+                } else {
+                    Box(Modifier.size(avatarSize).background(skin.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        AppIcon(Icons.Outlined.Person, CommentsStrings.avatar, Modifier.size(AppDimens.IconSizeMedium), tint = skin.onSurfaceVariantSummary)
+                    }
+                }
+            }
+            Spacer(Modifier.width(gap))
+            Column(Modifier.weight(1f).testTag("${tag}_content"), content = content)
+        }
+        Layout(
+            modifier = Modifier.fillMaxWidth(),
+            content = {
+                val formattedTime = remember(time) { time?.let(::formatCommentTime) }
+                val info = listOfNotNull(formattedTime, region?.takeIf(String::isNotBlank)).joinToString(" · ")
+                Box(Modifier.padding(start = avatarSize + gap, end = gap).testTag("${tag}_metadata")) {
+                    if (info.isNotEmpty()) {
+                        Text(info, style = skin.footnote2, color = skin.onSurfaceVariantSummary)
+                    }
+                }
+                Box(Modifier.testTag("${tag}_actions")) { actions() }
+            },
+        ) { (metadata, actionsSlot), constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val buttons = actionsSlot.measure(loose)
+            val info = metadata.measure(loose)
+            val stacked = info.width + buttons.width > constraints.maxWidth
+            val height = if (stacked) info.height + buttons.height else maxOf(info.height, buttons.height)
+            layout(constraints.maxWidth, height) {
+                info.placeRelative(0, if (stacked) 0 else (height - info.height) / 2)
+                buttons.placeRelative(constraints.maxWidth - buttons.width, if (stacked) info.height else (height - buttons.height) / 2)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun commentBodyTextStyle(): TextStyle {
+    val settings = rememberSettingsStore()
+    val fontSizePercent by rememberObservedSetting(settings, PREF_FONT_SIZE) { getInt(PREF_FONT_SIZE, 100) }
+    val lineHeightPercent by rememberObservedSetting(settings, PREF_LINE_HEIGHT) { getInt(PREF_LINE_HEIGHT, 160) }
+    val size = 16.sp * fontSizePercent / 100
+    return LocalTextStyle.current.copy(fontSize = size, lineHeight = size * lineHeightPercent / 100)
 }
 
 private fun formatCommentTime(createdTimeSeconds: Long): String {

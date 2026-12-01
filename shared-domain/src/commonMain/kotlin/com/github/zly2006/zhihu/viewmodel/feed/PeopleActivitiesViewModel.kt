@@ -26,6 +26,8 @@ import com.github.zly2006.zhihu.data.FeedDisplayItem
 import com.github.zly2006.zhihu.data.FeedItemIndexGroup
 import com.github.zly2006.zhihu.data.MomentsFeed
 import com.github.zly2006.zhihu.data.ZhihuJson
+import com.github.zly2006.zhihu.data.displayDraftTitle
+import com.github.zly2006.zhihu.data.displayExcerpt
 import com.github.zly2006.zhihu.data.sourceLabel
 import com.github.zly2006.zhihu.data.target
 import com.github.zly2006.zhihu.data.toDisplayItem
@@ -109,10 +111,15 @@ data class PeopleActivity(
                 else -> null
             }
             val pin = target as? Feed.PinTarget
-            val quote = pin?.content?.filterIsInstance<DataHolder.Pin.ContentLinkCard>()?.firstNotNullOfOrNull { it.dataDraftTitle.takeIf(String::isNotBlank) }
+            val quote = pin?.content?.filterIsInstance<DataHolder.Pin.ContentLinkCard>()?.firstNotNullOfOrNull { it.displayDraftTitle }
+            val summary = when {
+                base.isQualityFiltered -> base.summary.takeIf { target?.excerpt != null }
+                target is Feed.VideoTarget -> target.displayExcerpt
+                else -> base.summary
+            }
             val item = base.copy(
                 title = if (target is Feed.VideoTarget) target.title else base.title,
-                summary = (if (target is Feed.VideoTarget || base.isQualityFiltered) target?.excerpt else base.summary)?.takeUnless { it.isBlank() || it == quote },
+                summary = summary?.takeUnless { it.isBlank() || it == quote },
                 details = if (target == null) base.details else details,
                 historyKey = id?.takeIf(String::isNotBlank)?.let { "activity:$it" },
             )
@@ -179,7 +186,7 @@ private fun Feed.Target?.activityImages(cover: String?): List<String> {
 
 class PeopleActivitiesViewModel(
     val person: Person,
-) : PaginationViewModel<PeopleActivity>(typeOf<PeopleActivity>()) {
+) : PaginationViewModel<PeopleActivity>(typeOf<PeopleActivity>(), retainPagingOnRefreshFailure = true) {
     val readingQueueSourceId: String get() = "people:${person.userTokenOrId}:activities:created"
     override val initialUrl: String get() = "https://www.zhihu.com/api/v3/moments/${person.userTokenOrId}/activities"
     override val include: String get() = if (lastPaging == null) super.include else ""

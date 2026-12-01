@@ -198,6 +198,7 @@ class OnlineHistoryViewModel : BaseFeedViewModel() {
                 currentCoroutineContext().ensureActive()
                 if (!isCurrentAccount(environment, generation, client)) return@withLock false
                 if (!enabled) localHistory.clearAndSave()
+                if (!isCurrentAccount(environment, generation, client)) return@withLock false
                 localHistory.setRecordingEnabled(enabled)
                 recordingEnabled = enabled
                 if (enabled) refresh(environment) else markCleared()
@@ -215,7 +216,7 @@ class OnlineHistoryViewModel : BaseFeedViewModel() {
 
     override suspend fun prepareResponse(environment: PaginationEnvironment, data: List<Feed>, rawData: JsonArray): () -> Unit {
         if (!recordingEnabled) return {}
-        val localEntries = localHistory.history
+        val localEntries = localHistory.read()
         val items = mutableListOf<FeedDisplayItem>()
         val pairs = mutableMapOf<String, OnlineHistoryDeletePair>()
         for (element in rawData) {
@@ -326,6 +327,7 @@ class OnlineHistoryViewModel : BaseFeedViewModel() {
                 currentCoroutineContext().ensureActive()
                 if (!isCurrentAccount(environment, generation, client)) return@withLock false
                 localHistory.clearAndSave()
+                if (!isCurrentAccount(environment, generation, client)) return@withLock false
                 markCleared()
                 true
             }

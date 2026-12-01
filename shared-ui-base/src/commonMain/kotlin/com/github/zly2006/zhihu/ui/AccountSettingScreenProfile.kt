@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
@@ -65,6 +66,7 @@ import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppSectionTitle
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.appGroupedCardColor
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 
 internal enum class ProfileRefresh { Idle, Silent, Retrying, Failed }
@@ -113,7 +115,7 @@ internal fun AccountProfileCard(
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onOpenProfile)
+                .contentClickable(onClick = onOpenProfile)
                 .padding(
                     horizontal = AppDimens.SettingRowHorizontalPadding,
                     vertical = AppDimens.Space12,
@@ -232,8 +234,8 @@ internal data class AccountQuickAccessAction(
 )
 
 /**
- * 快捷访问优先同排；完整标签放不下时按当前字体重排为两列或单列，不裁切。
- * 入口数量仍随历史快捷入口是否显示变化。
+ * 快捷访问优先同排；标签在两行内放不下时按当前字体重排为两列或单列，不裁切。
+ * 入口数量保持调用方提供的实际数量。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -247,9 +249,7 @@ internal fun AccountQuickAccessRow(
     val containerColor = accountCardColor()
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = if (miuix) LocalAppSkinTokens.current.footnote2 else MaterialTheme.typography.labelLarge
-    val minimumActionWidth = with(LocalDensity.current) {
-        actions.maxOf { textMeasurer.measure(it.label, style = labelStyle, softWrap = false).size.width }.toDp() + AppDimens.Space4 * 2
-    }
+    val density = LocalDensity.current
 
     Column(
         modifier
@@ -271,12 +271,28 @@ internal fun AccountQuickAccessRow(
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(horizontal = if (miuix) AppDimens.SettingGroupHorizontalMarginMiuix else AppDimens.SettingGroupHorizontalMargin),
         ) {
+            val spacingPx = with(density) { AppDimens.AccountQuickAccessSpacing.roundToPx() }
+            /** 按像素均分，避免宽度四舍五入把最后一张卡挤到下一行。 */
+            fun actionWidthPx(columns: Int) = ((constraints.maxWidth - spacingPx * (columns - 1)) / columns).coerceAtLeast(0)
+            fun fitsInColumns(columns: Int): Boolean {
+                val width = actionWidthPx(columns)
+                if (width < with(density) { AppDimens.TouchTarget.roundToPx() }) return false
+                val labelWidth = width - with(density) { AppDimens.Space4.roundToPx() * 2 }
+                return actions.all { action ->
+                    !textMeasurer.measure(
+                        text = action.label,
+                        style = labelStyle,
+                        maxLines = 2,
+                        constraints = Constraints(maxWidth = labelWidth.coerceAtLeast(0)),
+                    ).hasVisualOverflow
+                }
+            }
             val columns = when {
-                maxWidth >= minimumActionWidth * actions.size + AppDimens.AccountQuickAccessSpacing * (actions.size - 1) -> actions.size
-                maxWidth >= minimumActionWidth * 2 + AppDimens.AccountQuickAccessSpacing -> 2
+                fitsInColumns(actions.size) -> actions.size
+                fitsInColumns(2) -> 2
                 else -> 1
             }
-            val actionWidth = (maxWidth - AppDimens.AccountQuickAccessSpacing * (columns - 1)) / columns
+            val actionWidth = with(density) { actionWidthPx(columns).toDp() }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.AccountQuickAccessSpacing, Alignment.CenterHorizontally),
@@ -312,7 +328,7 @@ internal fun AccountQuickAccessRow(
                             Text(
                                 text = action.label,
                                 modifier = Modifier.fillMaxWidth(),
-                                style = if (miuix) LocalAppSkinTokens.current.footnote2 else MaterialTheme.typography.labelLarge,
+                                style = labelStyle,
                                 color = contentColor,
                                 textAlign = TextAlign.Center,
                             )

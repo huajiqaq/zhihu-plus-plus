@@ -47,6 +47,7 @@ class ReadingPlayerTest {
                 ReadingQueueItem(ReadingContentType.Answer, id = 99),
                 ReadingQueueItem(ReadingContentType.Answer, id = 13),
             ),
+            openedAnswerIdsProvider = { emptySet() },
         )
 
         assertEquals(listOf(1L, 11L, 12L), queue.map(ReadingQueueItem::id))

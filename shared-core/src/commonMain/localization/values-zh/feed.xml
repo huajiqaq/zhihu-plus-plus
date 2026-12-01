@@ -119,6 +119,7 @@
     <string name="topic_stats">%1$s 浏览 · %2$s 讨论</string>
     <string name="trending_description">实时热点，按热度排序</string>
     <string name="trending_list">热榜</string>
+    <string name="trending_rank">第 %1$d 名</string>
     <string name="trending_searches">热搜</string>
     <string name="trending_searches_disabled">已关闭热搜显示，可在 导航与交互 › 搜索 中重新开启</string>
     <string name="unnamed_member">TA</string>

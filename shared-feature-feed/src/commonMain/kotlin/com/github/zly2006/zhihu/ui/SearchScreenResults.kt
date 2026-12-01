@@ -17,7 +17,9 @@
 
 package com.github.zly2006.zhihu.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,10 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,19 +44,15 @@ import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppEmptyState
-import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.AuthorBadge
-import com.github.zly2006.zhihu.ui.components.DraggableRefreshButton
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockRequest
 import com.github.zly2006.zhihu.ui.components.FeedCard
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.ui.components.FeedPullToRefresh
 import com.github.zly2006.zhihu.ui.components.PaginatedList
-import com.github.zly2006.zhihu.ui.components.SettingItem
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
-import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
 import com.github.zly2006.zhihu.util.parseEmphasizedHtmlTextWithTheme
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 import com.github.zly2006.zhihu.viewmodel.feed.SearchEntity
@@ -73,34 +69,39 @@ internal fun SearchScreenGeneralResults(
     generalListState: LazyListState,
     filterDraft: SearchFilters?,
     feedAuthorBlockRequest: FeedAuthorBlockRequest?,
-    isMemberSearch: Boolean,
-    memberSearchName: String,
+    memberSearchName: String?,
     readingQueueSourceId: String,
     onFilterClick: () -> Unit,
     onBlockUser: (SearchEntity.Content, () -> Unit) -> Unit,
     onNavigatePerson: (DataHolder.People) -> Unit,
-    refreshFab: @Composable () -> Unit,
 ) {
     val pageTurnTarget = rememberPageTurnTarget(
         listState = generalListState,
         enabled = filterDraft == null && feedAuthorBlockRequest == null,
     )
-    FeedPullToRefresh(viewModel, paginationEnvironment) {
+    FeedPullToRefresh(
+        viewModel,
+        paginationEnvironment,
+        padding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+        scrollState = generalListState,
+    ) { contentPadding ->
         PaginatedList(
             items = viewModel.entities,
             listState = generalListState,
             onLoadMore = { viewModel.loadMore(paginationEnvironment) },
             modifier = Modifier
+                .fillMaxSize()
                 .pageTurnViewportWithGuide(pageTurnTarget)
                 .testTag("search_general_results"),
             topContent = {
                 item(key = "search_filters") {
                     SearchFilterEntry(viewModel.filters, onFilterClick)
-                    if (isMemberSearch) {
+                    if (memberSearchName != null) {
+                        val skin = LocalAppSkinTokens.current
                         Text(
                             text = FeedStrings.resultsByMember(memberSearchName),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
+                            color = skin.onSurfaceVariantSummary,
+                            style = skin.body2,
                             modifier = Modifier.padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space8),
                         )
                     }
@@ -110,8 +111,7 @@ internal fun SearchScreenGeneralResults(
             isLoading = { viewModel.isLoading },
             loadError = { viewModel.errorMessage },
             onRetry = { viewModel.retry(paginationEnvironment) },
-            contentPadding = androidx.compose.foundation.layout
-                .PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+            contentPadding = contentPadding,
             key = SearchEntity::id,
         ) { result ->
             when (result) {
@@ -130,7 +130,6 @@ internal fun SearchScreenGeneralResults(
                 is SearchEntity.Topic -> Unit
             }
         }
-        refreshFab()
     }
 }
 
@@ -147,7 +146,12 @@ internal fun SearchScreenEntityResults(
 ) {
     val resultListState = if (viewModel.searchTab == SearchTab.Topic) topicListState else peopleListState
     val pageTurnTarget = rememberPageTurnTarget(resultListState, enabled = true)
-    FeedPullToRefresh(viewModel, paginationEnvironment) {
+    FeedPullToRefresh(
+        viewModel,
+        paginationEnvironment,
+        padding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+        scrollState = resultListState,
+    ) { contentPadding ->
         PaginatedList(
             items = viewModel.entities,
             listState = resultListState,
@@ -157,17 +161,27 @@ internal fun SearchScreenEntityResults(
             isLoading = { viewModel.isLoading },
             loadError = { viewModel.errorMessage },
             onRetry = { viewModel.retry(paginationEnvironment) },
-            contentPadding = androidx.compose.foundation.layout
-                .PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+            contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize().pageTurnViewportWithGuide(pageTurnTarget),
         ) { result ->
             when (result) {
                 is SearchEntity.Topic -> {
                     val topic = result.topic
-                    SettingItem(
-                        title = { Text(topic.name, style = LocalAppSkinTokens.current.title4) },
-                        description = {
-                            Column {
+                    FeedItemSurface(
+                        onClick = { onNavigateTopic(result) },
+                        modifier = Modifier.testTag("search_topic_result_${topic.id}"),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(
+                                model = topic.avatarUrl,
+                                contentDescription = FeedStrings.topicAvatar(topic.name),
+                                modifier = Modifier.size(AppDimens.TouchTarget).clip(CircleShape),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(topic.name, style = LocalAppSkinTokens.current.title4)
                                 result.excerpt.takeIf(String::isNotBlank)?.let {
                                     Text(it, style = LocalAppSkinTokens.current.body2, color = LocalAppSkinTokens.current.onSurfaceVariantSummary)
                                 }
@@ -177,16 +191,6 @@ internal fun SearchScreenEntityResults(
                                     color = LocalAppSkinTokens.current.onSurfaceVariantSummary,
                                 )
                             }
-                        },
-                        icon = {
-                            AsyncImage(
-                                model = topic.avatarUrl,
-                                contentDescription = FeedStrings.topicAvatar(topic.name),
-                                modifier = Modifier.size(AppDimens.TouchTarget).clip(CircleShape),
-                            )
-                        },
-                        onClick = { onNavigateTopic(result) },
-                        endAction = {
                             AppTextButton(
                                 text = if (result.isFollowing) FeedStrings.following else FeedStrings.follow,
                                 onClick = {
@@ -199,9 +203,8 @@ internal fun SearchScreenEntityResults(
                                 modifier = Modifier.testTag("search_topic_follow_${topic.id}"),
                                 enabled = topic.id !in viewModel.changingTopicIds,
                             )
-                        },
-                        modifier = Modifier.testTag("search_topic_result_${topic.id}"),
-                    )
+                        }
+                    }
                 }
                 is SearchEntity.Person -> PersonSearchResultRow(result.person) { onNavigatePerson(result.person) }
                 is SearchEntity.Content -> Unit
@@ -212,35 +215,46 @@ internal fun SearchScreenEntityResults(
 
 @Composable
 internal fun SearchScreenEmptyResults(
-    searchTab: SearchTab,
+    viewModel: SearchViewModel,
+    paginationEnvironment: PaginationEnvironment,
     generalListState: LazyListState,
-    filters: SearchFilters,
     onFilterClick: () -> Unit,
     onModifyKeyword: () -> Unit,
 ) {
-    val emptyContent: @Composable () -> Unit = {
-        AppEmptyState(
-            title = when (searchTab) {
-                SearchTab.General -> FeedStrings.noContentResults
-                SearchTab.People -> FeedStrings.noPeopleResults
-                SearchTab.Topic -> FeedStrings.noTopicResults
-            },
-            description = FeedStrings.searchAgainHint,
-            modifier = Modifier.fillMaxSize().testTag("search_results_empty"),
-            action = {
-                AppTextButton(FeedStrings.editQuery, onModifyKeyword)
-            },
-        )
-    }
-    if (searchTab == SearchTab.General) {
-        LazyColumn(state = generalListState, modifier = Modifier.fillMaxSize().testTag("search_general_results")) {
-            item(key = "search_filters") {
-                SearchFilterEntry(filters, onFilterClick)
+    val searchTab = viewModel.searchTab
+    val listState = if (searchTab == SearchTab.General) generalListState else rememberLazyListState()
+    FeedPullToRefresh(
+        viewModel,
+        paginationEnvironment,
+        padding = PaddingValues(bottom = LocalReadingPlayerOverlayPadding.current),
+        scrollState = listState,
+    ) { contentPadding ->
+        // 空结果也保留滚动容器，短列表无需等到下一页才能触发原生下拉。
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().then(
+                if (searchTab == SearchTab.General) Modifier.testTag("search_general_results") else Modifier,
+            ),
+        ) {
+            if (searchTab == SearchTab.General) {
+                item(key = "search_filters") {
+                    SearchFilterEntry(viewModel.filters, onFilterClick)
+                }
             }
-            item { emptyContent() }
+            item(key = "search_empty") {
+                AppEmptyState(
+                    title = when (searchTab) {
+                        SearchTab.General -> FeedStrings.noContentResults
+                        SearchTab.People -> FeedStrings.noPeopleResults
+                        SearchTab.Topic -> FeedStrings.noTopicResults
+                    },
+                    description = FeedStrings.searchAgainHint,
+                    modifier = Modifier.fillParentMaxSize().testTag("search_results_empty"),
+                    action = { AppTextButton(FeedStrings.editQuery, onModifyKeyword) },
+                )
+            }
         }
-    } else {
-        emptyContent()
     }
 }
 
@@ -251,23 +265,32 @@ private fun PersonSearchResultRow(
 ) {
     val skin = LocalAppSkinTokens.current
     val name = parseEmphasizedHtmlTextWithTheme(person.name)
-    SettingItem(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = name,
-                    style = skin.title4,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                val badge = person.badgeV2.officialBadge()
-                if (badge?.isUsefulInList == true) {
-                    Spacer(Modifier.width(AppDimens.Space4))
-                    AuthorBadge(badge, compact = true)
+    FeedItemSurface(
+        onClick = onClick,
+        modifier = Modifier.testTag("search_people_result_${person.id}"),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = person.avatarUrl,
+                contentDescription = FeedStrings.authorAvatar(name.text),
+                modifier = Modifier.size(AppDimens.TouchTarget).clip(CircleShape),
+            )
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = name,
+                        style = skin.title4,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    val badge = person.badgeV2.officialBadge()
+                    if (badge?.isUsefulInList == true) {
+                        Spacer(Modifier.width(AppDimens.Space4))
+                        AuthorBadge(badge, compact = true)
+                    }
                 }
-            }
-        },
-        description = {
-            Column {
                 person.headline.takeIf(String::isNotEmpty)?.let {
                     Text(it, style = skin.body2, color = skin.onSurfaceVariantSummary)
                 }
@@ -276,37 +299,6 @@ private fun PersonSearchResultRow(
                     style = skin.footnote2,
                     color = skin.onSurfaceVariantSummary,
                 )
-            }
-        },
-        icon = {
-            AsyncImage(
-                model = person.avatarUrl,
-                contentDescription = FeedStrings.authorAvatar(name.text),
-                modifier = Modifier.size(AppDimens.TouchTarget).clip(CircleShape),
-            )
-        },
-        onClick = onClick,
-        endAction = {},
-        modifier = Modifier.testTag("search_people_result_${person.id}"),
-    )
-}
-
-@Composable
-internal fun SearchScreenRefreshFab(
-    showRefreshFab: Boolean,
-    isLoading: Boolean,
-    onRefresh: () -> Unit,
-) {
-    if (showRefreshFab) {
-        DraggableRefreshButton(
-            preferenceName = "searchRefresh",
-            bottomAvoidance = LocalReadingPlayerOverlayPadding.current,
-            onClick = onRefresh,
-        ) {
-            if (isLoading) {
-                AppSpinner(size = if (settingSkinIsMiuix()) null else AppDimens.IconSizeLarge)
-            } else {
-                AppIcon(Icons.Default.Refresh, contentDescription = FeedStrings.refresh)
             }
         }
     }

@@ -24,7 +24,7 @@ fun NavDestination?.readingDestinationOrNull(): NavDestination? = when (this) {
 }
 
 fun NavDestination?.isListPaneDestination(): Boolean = when (this) {
-    MainTabs, is Search, History, OnlineHistoryRoute, is Collections, is CollectionContent, is Question, is Person, is Topic,
+    MainTabs, is Search, is HistoryRoute, is Collections, is CollectionContent, is Question, is Person, is Topic,
     Notification, is Notification.Entry, Notification.Invitations, Account.RecommendSettings.BlockedFeedHistory,
     -> true
     else -> false

@@ -17,11 +17,8 @@
 
 package com.github.zly2006.zhihu.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,9 +40,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,11 +49,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -71,7 +67,6 @@ import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /**
  * 左右 overscroll 切换回答容器。
@@ -91,8 +86,7 @@ fun AnswerHorizontalOverscroll(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val hapticFeedback = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
+    val window = LocalWindowInfo.current
     val tokens = LocalAppSkinTokens.current
 
     val maxOverscrollPx = with(density) { MAX_HORIZONTAL_OVERSCROLL_DP.dp.toPx() }
@@ -100,11 +94,10 @@ fun AnswerHorizontalOverscroll(
         (HORIZONTAL_TRIGGER_THRESHOLD_DP / normalizedAnswerSwitchSensitivity(answerSwitchSensitivity)).dp.toPx()
     }
 
-    val overscrollOffset = remember { Animatable(0f) }
-    var hasTriggeredHaptic by remember { mutableStateOf(false) }
-    var rawDragAccumulator by remember { mutableFloatStateOf(0f) }
+    val overscrollOffset = rememberAnswerOverscroll(maxOverscrollPx, triggerThresholdPx)
+    val currentNavigatePrevious by rememberUpdatedState(onNavigatePrevious)
+    val currentNavigateNext by rememberUpdatedState(onNavigateNext)
     var containerWidthPx by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -112,72 +105,18 @@ fun AnswerHorizontalOverscroll(
             .testTag("answer_horizontal_overscroll")
             .clipToBounds()
             .onSizeChanged { containerWidthPx = it.width.toFloat() }
-            .pointerInput(canGoPrevious, canGoNext, triggerThresholdPx) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        isDragging = true
-                        rawDragAccumulator = 0f
-                        hasTriggeredHaptic = false
+            .pointerInput(canGoPrevious, canGoNext, overscrollOffset, window.isWindowFocused) {
+                if (!window.isWindowFocused) return@pointerInput
+                detectAnswerSwipe(
+                    orientation = Orientation.Horizontal,
+                    pass = PointerEventPass.Main,
+                    onDrag = { delta -> overscrollOffset.dragBy(delta, canGoPrevious, canGoNext) },
+                    onFinish = { released ->
+                        val offset = overscrollOffset.finish(released && window.isWindowFocused)
+                        if (offset > 0 && canGoPrevious) currentNavigatePrevious()
+                        if (offset < 0 && canGoNext) currentNavigateNext()
                     },
-                    onDragEnd = {
-                        isDragging = false
-                        val currentOffset = overscrollOffset.value
-                        if (abs(currentOffset) >= triggerThresholdPx) {
-                            if (currentOffset > 0 && canGoPrevious) {
-                                onNavigatePrevious()
-                            } else if (currentOffset < 0 && canGoNext) {
-                                onNavigateNext()
-                            }
-                        }
-                        rawDragAccumulator = 0f
-                        hasTriggeredHaptic = false
-                        /** Unit 回调不能证明已换页；加载失败或重复请求被拒绝时也必须回到原位。 */
-                        coroutineScope.launch {
-                            overscrollOffset.animateTo(
-                                0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium,
-                                ),
-                            )
-                        }
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        rawDragAccumulator = 0f
-                        hasTriggeredHaptic = false
-                        coroutineScope.launch { overscrollOffset.snapTo(0f) }
-                    },
-                ) { _, dragAmount ->
-                    val canDragRight = dragAmount > 0 && canGoPrevious
-                    val canDragLeft = dragAmount < 0 && canGoNext
-                    val continuing = (overscrollOffset.value > 0 && dragAmount > 0) ||
-                        (overscrollOffset.value < 0 && dragAmount < 0)
-                    val reversing = (overscrollOffset.value > 0 && dragAmount < 0) ||
-                        (overscrollOffset.value < 0 && dragAmount > 0)
-
-                    if (canDragRight || canDragLeft || continuing || reversing) {
-                        rawDragAccumulator += dragAmount
-                        if ((rawDragAccumulator > 0 && !canGoPrevious) ||
-                            (rawDragAccumulator < 0 && !canGoNext)
-                        ) {
-                            rawDragAccumulator = 0f
-                        }
-                        val newOffset = dampedOverscrollOffset(
-                            rawDelta = rawDragAccumulator,
-                            maxOverscrollPx = maxOverscrollPx,
-                            dampingFactor = HORIZONTAL_DAMPING_FACTOR,
-                        )
-                        coroutineScope.launch { overscrollOffset.snapTo(newOffset) }
-                        if (!hasTriggeredHaptic && abs(newOffset) >= triggerThresholdPx) {
-                            hasTriggeredHaptic = true
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        }
-                        if (hasTriggeredHaptic && abs(newOffset) < triggerThresholdPx) {
-                            hasTriggeredHaptic = false
-                        }
-                    }
-                }
+                )
             },
     ) {
         // 左侧相邻回答（上一个），始终存活以避免预览重建闪动。
@@ -225,7 +164,7 @@ fun AnswerHorizontalOverscroll(
 
         if (abs(overscrollOffset.value) > 0.5f) {
             val previous = overscrollOffset.value > 0f
-            val readyToSwitch = isDragging && abs(overscrollOffset.value) >= triggerThresholdPx
+            val readyToSwitch = overscrollOffset.isDragging && abs(overscrollOffset.value) >= triggerThresholdPx
             val directionCaption = if (previous) ContentStrings.previousAnswer else ContentStrings.nextAnswer
             val gestureCaption = if (readyToSwitch) ContentStrings.releaseToSwitchAnswer else ContentStrings.swipeFurther
             Row(
@@ -289,4 +228,3 @@ fun AnswerHorizontalOverscroll(
 
 private const val MAX_HORIZONTAL_OVERSCROLL_DP = 300f
 private const val HORIZONTAL_TRIGGER_THRESHOLD_DP = 46f
-private const val HORIZONTAL_DAMPING_FACTOR = 1.2f

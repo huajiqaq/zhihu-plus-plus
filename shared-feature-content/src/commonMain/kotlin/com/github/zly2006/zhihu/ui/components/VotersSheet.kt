@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,9 +53,11 @@ fun VotersSheet(
     title: String,
     voters: List<DataHolder.Author>,
     isLoading: Boolean,
+    isRefreshing: Boolean,
     errorMessage: String?,
     canLoadMore: Boolean,
     onDismissRequest: () -> Unit,
+    onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onNavigate: (Person) -> Unit,
@@ -72,80 +75,90 @@ fun VotersSheet(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
+            val listState = rememberLazyListState()
+            AppPullToRefreshBox(
+                isRefreshing = isRefreshing,
+                refreshEnabled = !isLoading,
+                onRefresh = onRefresh,
+                registerKeyboardRefresh = false,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(
-                    items = voters,
-                    key = { it.id },
-                ) { voter ->
-                    VoterRow(
-                        voter = voter,
-                        onClick = {
-                            onNavigate(
-                                Person(
-                                    id = voter.id,
-                                    urlToken = voter.urlToken,
-                                    name = voter.name,
-                                ),
-                            )
-                        },
-                    )
-                }
-                if (errorMessage != null) {
-                    item("error") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = ContentStrings.loadError(errorMessage),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            AppTextButton(onClick = onRetry) {
-                                Text(ContentStrings.retry)
-                            }
-                        }
-                    }
-                } else if (voters.isEmpty() && isLoading) {
-                    item("initial_loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AppSpinner()
-                        }
-                    }
-                } else if (voters.isEmpty()) {
-                    item("empty") {
-                        Text(
-                            text = ContentStrings.noVoters,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 24.dp),
+                scrollState = listState,
+            ) { listPadding ->
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = listPadding,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(
+                        items = voters,
+                        key = { it.id },
+                    ) { voter ->
+                        VoterRow(
+                            voter = voter,
+                            onClick = {
+                                onNavigate(
+                                    Person(
+                                        id = voter.id,
+                                        urlToken = voter.urlToken,
+                                        name = voter.name,
+                                    ),
+                                )
+                            },
                         )
                     }
-                } else if (canLoadMore || isLoading) {
-                    item("load_more") {
-                        AppTextButton(
-                            onClick = onLoadMore,
-                            enabled = !isLoading,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (isLoading) {
-                                AppSpinner(size = 18.dp)
-                                Spacer(modifier = Modifier.width(8.dp))
+                    if (errorMessage != null) {
+                        item("error") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = ContentStrings.loadError(errorMessage),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                AppTextButton(onClick = onRetry) {
+                                    Text(ContentStrings.retry)
+                                }
                             }
-                            Text(if (isLoading) ContentStrings.loading else ContentStrings.loadMore)
+                        }
+                    } else if (voters.isEmpty() && isLoading) {
+                        item("initial_loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AppSpinner()
+                            }
+                        }
+                    } else if (voters.isEmpty()) {
+                        item("empty") {
+                            Text(
+                                text = ContentStrings.noVoters,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 24.dp),
+                            )
+                        }
+                    } else if (!isRefreshing && (canLoadMore || isLoading)) {
+                        item("load_more") {
+                            AppTextButton(
+                                onClick = onLoadMore,
+                                enabled = !isLoading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (isLoading) {
+                                    AppSpinner(size = 18.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Text(if (isLoading) ContentStrings.loading else ContentStrings.loadMore)
+                            }
                         }
                     }
                 }

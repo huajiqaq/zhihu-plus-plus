@@ -19,6 +19,7 @@ package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,17 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,18 +48,21 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.github.zly2006.zhihu.i18n.CommentsStrings
-import com.github.zly2006.zhihu.platform.PlatformBackHandler
 import com.github.zly2006.zhihu.platform.UserMessageSink
 import com.github.zly2006.zhihu.platform.isSoftwareKeyboardVisible
 import com.github.zly2006.zhihu.platform.platformName
+import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppBottomSheet
+import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.VoiceCommentRecorder
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** 移动端的评论入口条和编辑底部面板；录音期间面板不能关闭。 */
@@ -86,11 +84,13 @@ internal fun CommentScreenMobileComposer(
     coroutineScope: CoroutineScope,
     editor: @Composable () -> Unit,
 ) {
-    Surface(
+    val skin = LocalAppSkinTokens.current
+    AppButton(
         onClick = onOpen,
         shape = RoundedCornerShape(AppDimens.InputCornerRadius),
-        color = commentInputBarColor,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        containerColor = skin.surfaceContainerHigh,
+        contentColor = skin.onSurface,
+        contentPadding = PaddingValues(horizontal = AppDimens.Space12, vertical = AppDimens.Space8),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space8)
@@ -98,27 +98,25 @@ internal fun CommentScreenMobileComposer(
             .testTag(COMMENT_COMPOSER_ENTRY_TAG),
     ) {
         Row(
-            Modifier.padding(horizontal = AppDimens.Space16, vertical = AppDimens.Space12),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppIcon(Icons.AutoMirrored.Outlined.Comment, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeMedium))
-            Text(CommentsStrings.postComment, style = MaterialTheme.typography.bodyLarge)
+            Text(editorTitle, style = skin.main)
         }
     }
     if (composerOpen) {
         val recording by rememberUpdatedState(voiceRecorder.isRecording || voiceRecorder.isBusy)
-        val sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-            confirmValueChange = { it != SheetValue.Hidden || !recording },
+        val sheetState = rememberAppBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmDismiss = { !recording },
         )
         AppBottomSheet(
             onDismissRequest = onClose,
             modifier = Modifier.testTag(COMMENT_COMPOSER_SHEET_TAG).semantics { paneTitle = editorTitle },
             sheetState = sheetState,
-            sheetGesturesEnabled = !recording,
-            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = platformName != "Android"),
+            dismissOnBackPress = platformName != "Android",
             containerColor = commentInputBarColor,
         ) {
             val keyboard = LocalSoftwareKeyboardController.current
@@ -132,26 +130,29 @@ internal fun CommentScreenMobileComposer(
                     focus.clearFocus(force = true)
                     keyboard?.hide()
                     coroutineScope.launch {
-                        sheetState.hide()
-                        if (!sheetState.isVisible) onClose()
+                        if (sheetState.hide()) onClose()
                     }
                 }
             }
             if (platformName == "Android") {
-                PlatformBackHandler(enabled = true) {
-                    /** 手动切表情已释放输入焦点，IME 可见状态可能晚于面板切换更新。 */
-                    when {
-                        showEmojiPicker -> onHideEmojiPicker()
-                        keyboardVisible -> {
-                            focus.clearFocus(force = true)
-                            keyboard?.hide()
+                NavigationBackHandler(
+                    state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+                    isBackEnabled = true,
+                    onBackCompleted = {
+                        /** 手动切表情已释放输入焦点，IME 可见状态可能晚于面板切换更新。 */
+                        when {
+                            showEmojiPicker -> onHideEmojiPicker()
+                            keyboardVisible -> {
+                                focus.clearFocus(force = true)
+                                keyboard?.hide()
+                            }
+                            else -> closeSheet()
                         }
-                        else -> closeSheet()
-                    }
-                }
+                    },
+                )
             }
             LaunchedEffect(sheetState) {
-                snapshotFlow { sheetState.currentValue }.first { it == SheetValue.Expanded }
+                sheetState.awaitReadyForInput()
                 commentInputFocusRequester.requestFocus()
                 keyboard?.show()
             }
@@ -159,8 +160,8 @@ internal fun CommentScreenMobileComposer(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppDimens.PageHorizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(editorTitle, modifier = Modifier.weight(1f), style = titleStyle)
-                AppIconButton(onClick = ::closeSheet) {
+                Text(editorTitle, modifier = Modifier.weight(1f), style = titleStyle, color = skin.onSurface)
+                CommentComposerAction(onClick = ::closeSheet) {
                     AppIcon(Icons.Filled.Close, contentDescription = CommentsStrings.closeEditor)
                 }
             }

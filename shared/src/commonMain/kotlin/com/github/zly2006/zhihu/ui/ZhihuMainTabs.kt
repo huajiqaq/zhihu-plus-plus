@@ -45,6 +45,7 @@ import com.github.zly2006.zhihu.navigation.OnlineHistory
 import com.github.zly2006.zhihu.navigation.TopLevelDestination
 import com.github.zly2006.zhihu.ui.components.BottomBarItem
 import com.github.zly2006.zhihu.ui.components.NoOpPagerNestedScrollConnection
+import com.github.zly2006.zhihu.ui.components.RefreshShortcutScope
 
 internal sealed class MainTabPage(
     val bottomDestination: TopLevelDestination,
@@ -57,6 +58,8 @@ internal sealed class MainTabPage(
     data object HotListPage : MainTabPage(HotList, "hotlist")
 
     data object DailyPage : MainTabPage(Daily, "daily")
+
+    data object HistoryPage : MainTabPage(OnlineHistory, "history")
 
     data object MyCollectionsPage : MainTabPage(MyCollections, "my_collections")
 
@@ -75,7 +78,7 @@ internal val MAIN_BOTTOM_BAR_ITEMS: List<Triple<TopLevelDestination, String, Ima
         Triple(Account, AppStrings.account, Icons.Filled.ManageAccounts),
     )
 
-/** 历史入口打开独立页面，不占主页分页；一个分页都没有时回退到主页。 */
+/** 一个分页都没有时回退到主页。 */
 internal fun mainTabPagesFor(items: List<Triple<TopLevelDestination, String, ImageVector>>): List<MainTabPage> = items
     .mapNotNull { item ->
         when (item.first) {
@@ -83,6 +86,7 @@ internal fun mainTabPagesFor(items: List<Triple<TopLevelDestination, String, Ima
             Follow -> MainTabPage.FollowPage
             HotList -> MainTabPage.HotListPage
             Daily -> MainTabPage.DailyPage
+            OnlineHistory -> MainTabPage.HistoryPage
             MyCollections -> MainTabPage.MyCollectionsPage
             Account -> MainTabPage.AccountPage
             else -> null
@@ -121,38 +125,43 @@ internal fun MainTabsPager(
         pageNestedScrollConnection = NoOpPagerNestedScrollConnection,
     ) { pageIndex ->
         val page = pages.getOrNull(pageIndex) ?: return@HorizontalPager
-        when (page) {
-            MainTabPage.HomePage -> HomeScreen(
-                scrollToTopTrigger = scrollToTopTrigger,
-                innerPadding = innerPadding,
-                showTopActions = showHomeTopActions,
-                isActive = isActive && pagerState.currentPage == pageIndex,
-            )
-            MainTabPage.FollowPage -> FollowScreen(
-                scrollToTopTrigger = scrollToTopTrigger,
-                innerPadding = innerPadding,
-                parentPagerState = pagerState,
-                isActive = isActive && pagerState.currentPage == pageIndex,
-            )
-            MainTabPage.HotListPage -> HotListScreen(
-                innerPadding = innerPadding,
-                scrollToTopTrigger = scrollToTopTrigger,
-                isActive = isActive && pagerState.currentPage == pageIndex,
-            )
-            MainTabPage.DailyPage -> DailyScreen(
-                scrollToTopTrigger = scrollToTopTrigger,
-                innerPadding = innerPadding,
-                isActive = isActive && pagerState.currentPage == pageIndex,
-            )
-            MainTabPage.MyCollectionsPage -> MyCollectionsTopLevelPage(
-                scrollToTopTrigger = scrollToTopTrigger,
-                innerPadding = innerPadding,
-                isActive = isActive && pagerState.currentPage == pageIndex,
-            )
-            MainTabPage.AccountPage -> AccountSettingScreen(
-                innerPadding = innerPadding,
-                isActive = isActive && pagerState.currentPage == pageIndex,
-            )
+        RefreshShortcutScope(active = { isActive && !pagerState.isScrollInProgress && pagerState.currentPage == pageIndex }) {
+            val active = isActive && pagerState.currentPage == pageIndex
+            when (page) {
+                MainTabPage.HomePage -> HomeScreen(
+                    scrollToTopTrigger = scrollToTopTrigger,
+                    innerPadding = innerPadding,
+                    showTopActions = showHomeTopActions,
+                    isActive = active,
+                )
+                MainTabPage.FollowPage -> FollowScreen(
+                    scrollToTopTrigger = scrollToTopTrigger,
+                    innerPadding = innerPadding,
+                    parentPagerState = pagerState,
+                    isActive = active,
+                )
+                MainTabPage.HotListPage -> HotListScreen(
+                    innerPadding = innerPadding,
+                    scrollToTopTrigger = scrollToTopTrigger,
+                    isActive = active,
+                )
+                MainTabPage.DailyPage -> DailyScreen(
+                    scrollToTopTrigger = scrollToTopTrigger,
+                    innerPadding = innerPadding,
+                    isActive = active,
+                )
+                MainTabPage.HistoryPage -> OnlineHistoryScreen(
+                    isActive = active,
+                    scrollToTopTrigger = scrollToTopTrigger,
+                    innerPadding = innerPadding,
+                )
+                MainTabPage.MyCollectionsPage -> MyCollectionsTopLevelPage(
+                    scrollToTopTrigger = scrollToTopTrigger,
+                    innerPadding = innerPadding,
+                    isActive = active,
+                )
+                MainTabPage.AccountPage -> AccountSettingScreen(innerPadding = innerPadding, isActive = active)
+            }
         }
     }
 }
@@ -176,5 +185,6 @@ private fun MyCollectionsTopLevelPage(
 internal val TopLevelDestination.openFrom: String?
     get() = when (this) {
         Home -> ContentOpenFrom.HOME_FEED
+        OnlineHistory -> ContentOpenFrom.HISTORY
         else -> null
     }

@@ -18,7 +18,9 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,16 +29,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.github.zly2006.zhihu.i18n.FeedStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppDialog
@@ -45,8 +48,6 @@ import com.github.zly2006.zhihu.ui.components.AppDropdownMenu
 import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppIconButton
-import com.github.zly2006.zhihu.ui.components.AppSectionTitle
-import com.github.zly2006.zhihu.ui.components.SettingItem
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.viewmodel.feed.SearchSuggestItem
@@ -100,32 +101,18 @@ internal fun SearchScreenLandingContent(
             onDisableHotSearch = onDisableHotSearch,
         )
     } else {
-        if (showSearchHistory || isMemberSearch) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            ) {
-                if (showSearchHistory) {
-                    historyHeader(false)
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-                Text(
-                    text = if (isMemberSearch) {
-                        FeedStrings.enterMemberQuery(memberSearchName)
-                    } else {
-                        FeedStrings.noSearchHistory
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        } else {
+        val skin = LocalAppSkinTokens.current
+        Column(Modifier.fillMaxWidth().padding(horizontal = AppDimens.PageHorizontalPadding)) {
+            if (showSearchHistory) historyHeader(false)
             Text(
-                text = FeedStrings.enterQuery,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+                text = when {
+                    isMemberSearch -> FeedStrings.enterMemberQuery(memberSearchName)
+                    showSearchHistory -> FeedStrings.noSearchHistory
+                    else -> FeedStrings.enterQuery
+                },
+                modifier = Modifier.padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space12),
+                color = skin.onSurfaceVariantSummary,
+                style = skin.body2,
             )
         }
     }
@@ -142,35 +129,34 @@ internal fun SearchScreenHistoryHeader(
     onConfirmClearHistory: () -> Unit,
     onDisableHistory: () -> Unit,
 ) {
-    AppSectionTitle(text = FeedStrings.searchHistory) {
-        AppIconButton(
-            onClick = { onHistoryMoreMenuExpandedChange(true) },
-            modifier = Modifier
-                .size(AppDimens.TouchTarget)
-                .testTag("search_history_more_button"),
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SearchSectionTitle(
+            text = FeedStrings.searchHistory,
+            modifier = Modifier.weight(1f),
+        )
+        SearchMoreMenu(
+            expanded = historyMoreMenuExpanded,
+            onExpand = { onHistoryMoreMenuExpandedChange(true) },
+            onDismissRequest = { onHistoryMoreMenuExpandedChange(false) },
+            modifier = Modifier.testTag("search_history_more_button"),
+            menuModifier = Modifier.testTag("search_history_more_menu"),
         ) {
-            AppIcon(Icons.Default.MoreVert, contentDescription = FeedStrings.moreActions, modifier = Modifier.size(18.dp))
-            AppDropdownMenu(
-                expanded = historyMoreMenuExpanded,
-                onDismissRequest = { onHistoryMoreMenuExpandedChange(false) },
-            ) {
-                if (showClearAction) {
-                    AppDropdownMenuItem(
-                        text = { Text(FeedStrings.clearSearchHistory) },
-                        onClick = {
-                            onHistoryMoreMenuExpandedChange(false)
-                            onShowClearHistoryConfirmChange(true)
-                        },
-                    )
-                }
+            if (showClearAction) {
                 AppDropdownMenuItem(
-                    text = { Text(FeedStrings.disableSearchHistory) },
+                    text = { Text(FeedStrings.clearSearchHistory) },
                     onClick = {
                         onHistoryMoreMenuExpandedChange(false)
-                        onDisableHistory()
+                        onShowClearHistoryConfirmChange(true)
                     },
                 )
             }
+            AppDropdownMenuItem(
+                text = { Text(FeedStrings.disableSearchHistory) },
+                onClick = {
+                    onHistoryMoreMenuExpandedChange(false)
+                    onDisableHistory()
+                },
+            )
         }
     }
     if (showClearHistoryConfirm) {
@@ -204,6 +190,7 @@ private fun SearchScreenHistoryAndHotSearch(
     onRefreshHotSearch: () -> Unit,
     onDisableHotSearch: () -> Unit,
 ) {
+    val skin = LocalAppSkinTokens.current
     val shouldShowHistory = showSearchHistory && searchHistoryItems.isNotEmpty()
     val shouldShowHotSearch = showHotSearch && hotSearchItems.isNotEmpty()
     val pageTurnTarget = rememberPageTurnTarget(
@@ -215,79 +202,112 @@ private fun SearchScreenHistoryAndHotSearch(
             .fillMaxWidth()
             .pageTurnViewportWithGuide(pageTurnTarget)
             .verticalScroll(suggestionScrollState)
-            .padding(16.dp)
+            .padding(horizontal = AppDimens.PageHorizontalPadding)
+            .padding(bottom = AppDimens.Space8)
             .testTag("search_hot_list"),
     ) {
         if (shouldShowHistory) {
             historyHeader(true)
-            Spacer(modifier = Modifier.height(8.dp))
             searchHistoryItems.forEach { query ->
-                SettingItem(
-                    title = { Text(query, style = LocalAppSkinTokens.current.main) },
-                    icon = { AppIcon(Icons.Default.Search, contentDescription = null) },
+                SearchQueryRow(
+                    query = query,
                     onClick = { onSelect(query) },
-                    endAction = {},
+                    leading = {
+                        AppIcon(
+                            Icons.Default.History,
+                            contentDescription = null,
+                            tint = skin.onSurfaceVariantActions,
+                            modifier = Modifier.size(AppDimens.IconSizeCompact),
+                        )
+                    },
                 )
             }
             if (shouldShowHotSearch) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(Modifier.height(AppDimens.Space8))
             }
         }
 
         if (shouldShowHotSearch) {
-            AppSectionTitle(text = FeedStrings.trendingSearches) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIconButton(
-                        onClick = onRefreshHotSearch,
-                        modifier = Modifier
-                            .size(AppDimens.TouchTarget)
-                            .testTag("search_hot_refresh_button"),
-                    ) {
-                        AppIcon(Icons.Default.Refresh, contentDescription = FeedStrings.refreshTrending, modifier = Modifier.size(18.dp))
-                    }
-                    AppIconButton(
-                        onClick = { onHotSearchMoreMenuExpandedChange(true) },
-                        modifier = Modifier
-                            .size(AppDimens.TouchTarget)
-                            .testTag("search_hot_more_button"),
-                    ) {
-                        AppIcon(Icons.Default.MoreVert, contentDescription = FeedStrings.moreActions, modifier = Modifier.size(18.dp))
-                        AppDropdownMenu(
-                            expanded = hotSearchMoreMenuExpanded,
-                            onDismissRequest = { onHotSearchMoreMenuExpandedChange(false) },
-                        ) {
-                            AppDropdownMenuItem(
-                                text = { Text(FeedStrings.hideTrending) },
-                                onClick = {
-                                    onHotSearchMoreMenuExpandedChange(false)
-                                    onDisableHotSearch()
-                                },
-                            )
-                        }
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SearchSectionTitle(
+                    text = FeedStrings.trendingSearches,
+                    modifier = Modifier.weight(1f),
+                )
+                AppIconButton(
+                    onClick = onRefreshHotSearch,
+                    modifier = Modifier
+                        .size(AppDimens.TouchTarget)
+                        .testTag("search_hot_refresh_button"),
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = skin.onSurfaceVariantSummary),
+                ) {
+                    AppIcon(Icons.Default.Refresh, contentDescription = FeedStrings.refreshTrending, modifier = Modifier.size(AppDimens.IconSizeCompact))
                 }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Column {
-                hotSearchItems.forEachIndexed { index, item ->
-                    SettingItem(
-                        title = { Text(item.query, style = LocalAppSkinTokens.current.main) },
-                        icon = {
-                            Text(
-                                "${index + 1}",
-                                style = LocalAppSkinTokens.current.footnote1,
-                                color = if (index < 3) LocalAppSkinTokens.current.primary else LocalAppSkinTokens.current.onSurfaceVariantSummary,
-                            )
-                        },
-                        onClick = { onSelect(item.query) },
-                        endAction = {
-                            if (item.hotShow.isNotEmpty()) {
-                                Text(item.hotShow, style = LocalAppSkinTokens.current.footnote2, color = LocalAppSkinTokens.current.onSurfaceVariantSummary)
-                            }
+                SearchMoreMenu(
+                    expanded = hotSearchMoreMenuExpanded,
+                    onExpand = { onHotSearchMoreMenuExpandedChange(true) },
+                    onDismissRequest = { onHotSearchMoreMenuExpandedChange(false) },
+                    modifier = Modifier.testTag("search_hot_more_button"),
+                    menuModifier = Modifier.testTag("search_hot_more_menu"),
+                ) {
+                    AppDropdownMenuItem(
+                        text = { Text(FeedStrings.hideTrending) },
+                        onClick = {
+                            onHotSearchMoreMenuExpandedChange(false)
+                            onDisableHotSearch()
                         },
                     )
                 }
             }
+            hotSearchItems.forEachIndexed { index, item ->
+                SearchQueryRow(
+                    query = item.query,
+                    onClick = { onSelect(item.query) },
+                    leading = {
+                        Text(
+                            "${index + 1}",
+                            style = skin.footnote1,
+                            color = if (index < 3) skin.primary else skin.onSurfaceVariantSummary,
+                            maxLines = 1,
+                        )
+                    },
+                ) {
+                    if (item.hotShow.isNotEmpty()) {
+                        Text(item.hotShow, style = skin.footnote2, color = skin.onSurfaceVariantSummary)
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SearchSectionTitle(text: String, modifier: Modifier) {
+    val skin = LocalAppSkinTokens.current
+    Text(
+        text = text,
+        modifier = modifier.padding(start = AppDimens.Space4).semantics { heading() },
+        style = skin.title4,
+        color = skin.onSurface,
+    )
+}
+
+@Composable
+private fun SearchMoreMenu(
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier,
+    menuModifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box {
+        AppIconButton(
+            onClick = onExpand,
+            modifier = modifier.size(AppDimens.TouchTarget),
+            colors = IconButtonDefaults.iconButtonColors(contentColor = LocalAppSkinTokens.current.onSurfaceVariantSummary),
+        ) {
+            AppIcon(Icons.Default.MoreVert, FeedStrings.moreActions, Modifier.size(AppDimens.IconSizeCompact))
+        }
+        AppDropdownMenu(expanded, onDismissRequest, menuModifier, content = content)
     }
 }

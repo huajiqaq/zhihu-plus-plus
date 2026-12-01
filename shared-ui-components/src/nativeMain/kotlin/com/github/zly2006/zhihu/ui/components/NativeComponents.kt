@@ -17,14 +17,22 @@
 
 package com.github.zly2006.zhihu.ui.components
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.window.PopupProperties
 import com.github.zly2006.zhihu.nlp.KeywordAnalyzerCore
 import com.github.zly2006.zhihu.nlp.KeywordWithWeight
 import com.github.zly2006.zhihu.nlp.OfflineKeywordEngine
 import com.github.zly2006.zhihu.nlp.offlineKeywordEngine
 import com.github.zly2006.zhihu.nlp.offlineKeywordWeightExtractor
+import com.github.zly2006.zhihu.platform.nativeIsDesktop
 
 internal actual val hrmSelectionToolbarPopupProperties = PopupProperties(focusable = true)
+
+@Composable
+actual fun platformPrefersRefreshButton(): Boolean = nativeIsDesktop
+
+@Composable
+internal actual fun platformAllowsListFloatingControls(tabletSized: Boolean): Boolean = nativeIsDesktop || tabletSized
 
 actual suspend fun extractFeedKeywords(
     title: String,

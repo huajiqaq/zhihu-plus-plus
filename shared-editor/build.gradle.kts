@@ -46,6 +46,7 @@ kotlin {
         val directUploadMain = create("directUploadMain") { dependsOn(commonMain.get()) }
         androidMain.get().dependsOn(directUploadMain)
         jvmMain.get().dependsOn(directUploadMain)
+        wasmJsMain.get().dependsOn(directUploadMain)
         findByName("nativeMain")?.dependsOn(directUploadMain)
         commonMain.dependencies {
             api(project(":shared-domain"))
@@ -61,14 +62,6 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.jb.compose.ui)
             implementation(libs.androidx.activity.compose)
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.kotlinx.coroutines.test)
-        }
-        jvmTest.dependencies {
-            implementation(libs.ktor.client.mock)
-            implementation(libs.kotlinx.io.core)
         }
     }
 }

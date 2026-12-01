@@ -25,14 +25,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.MainActivity
 import com.github.zly2006.zhihu.navigation.AppNavHost
-import com.github.zly2006.zhihu.platform.androidUserMessageSink
+import com.github.zly2006.zhihu.platform.AndroidWindowMessageSink
+import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
 
 private const val TABLET_SHORTEST_SIDE_DP = 600
+private const val ARTICLE_MESSAGE_SINK_KEY = "article_message_sink"
 
 /** 多窗口的 sw 限定符是应用窗口的短边，不代表它所在的屏幕；实际分栏仍按主壳约束。 */
 @Suppress("DEPRECATION")
@@ -59,14 +62,21 @@ fun AndroidZhihuMain(navHost: AppNavHost) {
         isListDetailCapable = isTablet,
         articleContent = { article ->
             val entryLifecycle = LocalLifecycleOwner.current
+            val messages = rememberUserMessageSink()
             val viewModel: ArticleViewModel = viewModel {
-                ArticleViewModel(article, activity.httpClient, androidUserMessageSink(activity)) { onPause ->
+                val messageSink = AndroidWindowMessageSink(activity.applicationContext)
+                ArticleViewModel(article, activity.httpClient, messageSink) { onPause ->
                     entryLifecycle.lifecycle.addObserver(object : DefaultLifecycleObserver {
                         override fun onPause(owner: LifecycleOwner) {
                             onPause()
                         }
                     })
-                }
+                }.apply { addCloseable(ARTICLE_MESSAGE_SINK_KEY, messageSink) }
+            }
+            // 页面 ViewModel 可能跨 Activity 重建保留，消息绑定不能随旧窗口留存。
+            LifecycleStartEffect(viewModel, messages, lifecycleOwner = activity) {
+                val binding = checkNotNull(viewModel.getCloseable<AndroidWindowMessageSink>(ARTICLE_MESSAGE_SINK_KEY)).bind(messages)
+                onStopOrDispose { binding.close() }
             }
             ArticleScreen(article, viewModel)
         },

@@ -19,9 +19,7 @@ package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,8 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +46,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -62,7 +57,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.OfficialBadge
@@ -76,11 +73,10 @@ import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppButton
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
 import com.github.zly2006.zhihu.ui.components.AppOutlinedButton
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.AuthorBadge
-import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
+import com.github.zly2006.zhihu.ui.components.contentClickable
 import com.github.zly2006.zhihu.util.formatCompactCount
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -98,16 +94,16 @@ private fun StatItem(
     val skin = LocalAppSkinTokens.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.Space2, Alignment.CenterVertically),
         modifier = modifier
             .then(tag?.let { Modifier.testTag(it) } ?: Modifier)
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .heightIn(min = AppDimens.TouchTarget)
+            .contentClickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = "$value $label" }
-            .padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space6),
+            .padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space4),
     ) {
-        Text(text = formatCompactCount(value), style = skin.title2, color = skin.onSurface, fontWeight = FontWeight.SemiBold)
-        Text(text = label, style = skin.footnote2, color = skin.onSurfaceVariantSummary)
+        Text(text = formatCompactCount(value), style = skin.title3, color = skin.onSurface, fontWeight = FontWeight.SemiBold)
+        Text(text = label, style = skin.footnote2, color = skin.onSurfaceVariantSummary, textAlign = TextAlign.Center)
     }
 }
 
@@ -153,7 +149,7 @@ private fun OfficialBadgeDetails(
                 Text(
                     text = "+${badges.size - 1}",
                     style = skin.footnote2,
-                    color = if (settingSkinIsMiuix()) skin.onSurfaceVariantSummary else skin.onSurfaceVariantActions,
+                    color = skin.onSurfaceVariantSummary,
                 )
             }
         }
@@ -171,8 +167,6 @@ private val OfficialBadge.peopleDetailTitle: String
 internal fun UserInfoHeader(
     viewModel: PersonViewModel,
     pagerState: PagerState,
-    onSearch: (() -> Unit)?,
-    showSearch: Boolean,
     modifier: Modifier = Modifier,
     onFollowToggle: () -> Unit,
 ) {
@@ -183,31 +177,29 @@ internal fun UserInfoHeader(
     var showFullProfile by rememberSaveable(viewModel.person.userTokenOrId) { mutableStateOf(false) }
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val nameStyle = skin.headline2.copy(fontWeight = FontWeight.SemiBold)
     val minimumNameWidth = with(density) {
-        textMeasurer
-            .measure(
-                viewModel.name.take(4),
-                style = skin.headline2.copy(fontWeight = FontWeight.SemiBold),
-                softWrap = false,
-            ).size.width
-            .toDp()
+        textMeasurer.measure(viewModel.name.take(4), style = nameStyle, softWrap = false).size.width.toDp()
     }
+    val badge = viewModel.officialBadge
+    val badgeWidth = if (badge?.iconUrl.isNullOrBlank()) 0.dp else AppDimens.Space6 + AppDimens.IconSizeCompact
+    val minimumIdentityWidth = AppDimens.ProfileHeroAvatarHeight + AppDimens.Space12 + minimumNameWidth + badgeWidth
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = AppDimens.Space8, bottom = AppDimens.Space16),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.Space16),
+            .padding(vertical = AppDimens.Space8),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.Space16),
-            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.HeaderActionSpacing, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.Space16),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.Space12),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier.widthIn(min = minimumIdentityWidth).weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 AsyncImage(
                     model = viewModel.avatar,
@@ -215,61 +207,44 @@ internal fun UserInfoHeader(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .testTag(PEOPLE_SCREEN_AVATAR_TAG)
-                        .size(AppDimens.ProfileAvatarLarge)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .clickable(enabled = viewModel.avatar.isNotBlank()) {
+                        .size(AppDimens.ProfileHeroAvatarHeight)
+                        .background(skin.surfaceContainerHigh, CircleShape)
+                        .contentClickable(
+                            enabled = viewModel.avatar.isNotBlank(),
+                            shape = CircleShape,
+                        ) {
                             openImagePreview(viewModel.avatar.substringBefore("_") + ".jpg")
                         },
                 )
-                Column(
-                    modifier = Modifier.widthIn(min = minimumNameWidth).weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = viewModel.name,
-                            style = skin.headline2,
-                            color = skin.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
-                        )
-                        viewModel.officialBadge?.let { badge ->
-                            AuthorBadge(
-                                badge = badge,
-                                modifier = Modifier
-                                    .padding(start = AppDimens.Space6)
-                                    .testTag(PEOPLE_SCREEN_OFFICIAL_BADGE_TAG),
-                            )
-                        }
-                    }
-                    val followModifier = Modifier
-                        .heightIn(min = AppDimens.TouchTarget)
-                        .testTag(PEOPLE_SCREEN_FOLLOW_BUTTON_TAG)
-                        .semantics {
-                            selected = viewModel.isFollowing
-                            role = Role.Button
-                        }
-                    if (viewModel.isFollowing) {
-                        AppOutlinedButton(onClick = onFollowToggle, modifier = followModifier) {
-                            Text(ContentStrings.following)
-                        }
-                    } else {
-                        AppButton(onClick = onFollowToggle, modifier = followModifier) {
-                            AppIcon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeSmall))
-                            Spacer(Modifier.width(AppDimens.Space4))
-                            Text(ContentStrings.follow)
-                        }
-                    }
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = viewModel.name,
+                        style = nameStyle,
+                        color = skin.onSurface,
+                        modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                    )
+                    AuthorBadge(
+                        badge = badge,
+                        modifier = Modifier.padding(start = AppDimens.Space6).testTag(PEOPLE_SCREEN_OFFICIAL_BADGE_TAG),
+                    )
                 }
             }
-            if (onSearch != null) {
-                Box(Modifier.size(AppDimens.TouchTarget), contentAlignment = Alignment.Center) {
-                    if (showSearch) {
-                        AppIconButton(onClick = onSearch, modifier = Modifier.testTag(PEOPLE_SCREEN_SEARCH_BUTTON_TAG)) {
-                            AppIcon(Icons.Default.Search, contentDescription = ContentStrings.searchAuthorContent, tint = skin.onSurfaceVariantActions)
-                        }
-                    }
+            val followModifier = Modifier
+                .heightIn(min = AppDimens.TouchTarget)
+                .testTag(PEOPLE_SCREEN_FOLLOW_BUTTON_TAG)
+                .semantics {
+                    selected = viewModel.isFollowing
+                    role = Role.Button
+                }
+            if (viewModel.isFollowing) {
+                AppOutlinedButton(onClick = onFollowToggle, modifier = followModifier) {
+                    Text(ContentStrings.following)
+                }
+            } else {
+                AppButton(onClick = onFollowToggle, modifier = followModifier) {
+                    AppIcon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeSmall))
+                    Spacer(Modifier.width(AppDimens.Space4))
+                    Text(ContentStrings.follow)
                 }
             }
         }
@@ -278,8 +253,7 @@ internal fun UserInfoHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = AppDimens.TouchTarget)
-                    .clip(MaterialTheme.shapes.medium)
-                    .clickable { showFullProfile = true }
+                    .contentClickable { showFullProfile = true }
                     .testTag(PEOPLE_SCREEN_PROFILE_DETAILS_TAG)
                     .semantics { contentDescription = ContentStrings.viewFullProfile },
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
@@ -287,7 +261,7 @@ internal fun UserInfoHeader(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(AppDimens.Space6),
+                    verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
                 ) {
                     if (viewModel.headline.isNotBlank()) {
                         Text(
@@ -312,27 +286,32 @@ internal fun UserInfoHeader(
             Row(
                 modifier = Modifier
                     .testTag(PEOPLE_SCREEN_GITHUB_STARS_TAG)
-                    .clickable { openWebUrl(githubSocial.profileUrl) },
+                    .heightIn(min = AppDimens.TouchTarget)
+                    .contentClickable { openWebUrl(githubSocial.profileUrl) },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.Space6),
             ) {
                 githubSocial.iconUrl?.let { iconUrl ->
                     AsyncImage(model = iconUrl, contentDescription = null, modifier = Modifier.size(AppDimens.IconSizeSmall))
                 }
-                Text(
-                    text = githubSocial.title,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = skin.body2,
-                    color = skin.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = ContentStrings.githubStars(githubSocial.starCount),
-                    style = skin.footnote1,
-                    color = skin.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.Space6),
+                    verticalArrangement = Arrangement.spacedBy(AppDimens.Space2),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = githubSocial.title,
+                        style = skin.body2,
+                        color = skin.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = ContentStrings.githubStars(githubSocial.starCount),
+                        style = skin.footnote1,
+                        color = skin.onSurfaceVariantSummary,
+                    )
+                }
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -345,7 +324,7 @@ internal fun UserInfoHeader(
                     ContentStrings.followingPeople to viewModel.followingCount,
                 ).maxOf { (label, value) ->
                     maxOf(
-                        textMeasurer.measure(formatCompactCount(value), style = skin.title2.copy(fontWeight = FontWeight.SemiBold), softWrap = false).size.width,
+                        textMeasurer.measure(formatCompactCount(value), style = skin.title3.copy(fontWeight = FontWeight.SemiBold), softWrap = false).size.width,
                         textMeasurer.measure(label, style = skin.footnote2, softWrap = false).size.width,
                     )
                 } + AppDimens.Space4.roundToPx() * 2
@@ -355,14 +334,15 @@ internal fun UserInfoHeader(
                 constraints.maxWidth >= minimumStatWidthPx * 2 + statSpacingPx -> 2
                 else -> 1
             }
-            // 像素预算整除，避免各项独立舍入后挤出额外一行。
+            // 窄栏按可用宽度分列；宽栏不把统计值拉开到两端。
             val statWidth = with(density) {
-                ((constraints.maxWidth - statSpacingPx * (columns - 1)) / columns).toDp()
+                val available = (constraints.maxWidth - statSpacingPx * (columns - 1)) / columns
+                minOf(available, maxOf(minimumStatWidthPx, AppDimens.Space96.roundToPx())).toDp()
             }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.Space6),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.Space4),
                 maxItemsInEachRow = columns,
             ) {
                 StatItem(ContentStrings.answers, viewModel.answerCount, modifier = Modifier.width(statWidth), onClick = {

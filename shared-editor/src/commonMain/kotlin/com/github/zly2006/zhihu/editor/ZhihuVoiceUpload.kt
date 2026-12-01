@@ -37,7 +37,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 平台负责上传事务；浏览器仅接收业务 voiceId，不持有上传密钥。 */
+/** 所有宿主复用相同的语音申请、OSS 上传与结果上报。 */
 expect suspend fun uploadVoiceComment(
     environment: ZhihuApiEnvironment,
     bytes: ByteArray,

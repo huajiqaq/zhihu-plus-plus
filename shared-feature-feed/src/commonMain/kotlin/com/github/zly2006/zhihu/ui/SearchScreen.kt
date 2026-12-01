@@ -18,8 +18,13 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -142,9 +147,9 @@ fun SearchScreen(
 
     fun submitSearch(query: String) {
         val trimmedQuery = query.trim()
+        keyboardController?.hide()
         if (trimmedQuery.isEmpty()) return
         focusManager.clearFocus(force = true)
-        keyboardController?.hide()
         if (showSearchHistory.value) {
             searchHistoryItems.remove(trimmedQuery)
             searchHistoryItems.add(0, trimmedQuery)
@@ -226,25 +231,27 @@ fun SearchScreen(
         }
     }
 
+    val outerEdges = if (LocalIsSplitListPane.current) WindowInsetsSides.Start else WindowInsetsSides.Horizontal
+    val safeInsets = WindowInsets.safeDrawing
     AppScaffold(
         modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = safeInsets.only(outerEdges + WindowInsetsSides.Vertical),
         topBar = {
             SearchScreenTopBar(
                 searchText = searchText,
                 searchInputFocusRequester = searchInputFocusRequester,
                 searchPlaceholder = searchPlaceholder,
-                onSearch = {
-                    keyboardController?.hide()
-                    submitSearch(searchText.text.toString())
-                },
+                onSearch = { submitSearch(searchText.text.toString()) },
                 onBack = navigator.onNavigateBack,
+                windowInsets = safeInsets.only(outerEdges + WindowInsetsSides.Top),
             )
         },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
         ) {
             if (search.query.isNotEmpty() && !isMemberSearch) {
                 SearchScreenTabs(
@@ -255,7 +262,13 @@ fun SearchScreen(
                     },
                 )
             }
-            if (viewModel.displayItems.isEmpty() && !viewModel.isLoading && viewModel.searchQuery.isEmpty()) {
+            val showLanding = viewModel.displayItems.isEmpty() && !viewModel.isLoading && viewModel.searchQuery.isEmpty()
+            val openFilters = {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+                filterDraft = viewModel.filters
+            }
+            if (showLanding) {
                 SearchScreenLandingContent(
                     suggestItems = suggestItems,
                     showSearchHistory = showSearchHistory.value,
@@ -269,10 +282,7 @@ fun SearchScreen(
                     isMemberSearch = isMemberSearch,
                     memberSearchName = memberSearchName,
                     onHotSearchMoreMenuExpandedChange = { hotSearchMoreMenuExpanded = it },
-                    onSelect = { query ->
-                        keyboardController?.hide()
-                        submitSearch(query)
-                    },
+                    onSelect = ::submitSearch,
                     onRefreshHotSearch = { coroutineScope.launch { runCatching { fetchHotSearch() }.onFailure { if (it is CancellationException) throw it } } },
                     onDisableHotSearch = {
                         showHotSearch.value = false
@@ -282,14 +292,10 @@ fun SearchScreen(
                 )
             } else if (viewModel.entities.isEmpty() && viewModel.errorMessage == null && !viewModel.isLoading && viewModel.isEnd) {
                 SearchScreenEmptyResults(
-                    searchTab = viewModel.searchTab,
+                    viewModel = viewModel,
+                    paginationEnvironment = paginationEnvironment,
                     generalListState = generalListState,
-                    filters = viewModel.filters,
-                    onFilterClick = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        filterDraft = viewModel.filters
-                    },
+                    onFilterClick = openFilters,
                     onModifyKeyword = {
                         searchInputFocusRequester.requestFocus()
                         keyboardController?.show()
@@ -315,14 +321,9 @@ fun SearchScreen(
                     generalListState = generalListState,
                     filterDraft = filterDraft,
                     feedAuthorBlockRequest = feedAuthorBlockRequest,
-                    isMemberSearch = isMemberSearch,
-                    memberSearchName = memberSearchName,
+                    memberSearchName = memberSearchName.takeIf { isMemberSearch },
                     readingQueueSourceId = readingQueueSourceId,
-                    onFilterClick = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        filterDraft = viewModel.filters
-                    },
+                    onFilterClick = openFilters,
                     onBlockUser = { result, dismissMenu ->
                         dismissMenu()
                         viewModel.handleBlockUser(
@@ -344,16 +345,6 @@ fun SearchScreen(
                                 person.urlToken.orEmpty(),
                                 person.name.decodeSearchText(),
                             ),
-                        )
-                    },
-                    refreshFab = {
-                        val showRefreshFab = remember { settings.getBoolean("showRefreshFab", true) }
-                        SearchScreenRefreshFab(
-                            showRefreshFab = showRefreshFab,
-                            isLoading = viewModel.isLoading,
-                            onRefresh = {
-                                viewModel.refresh(paginationEnvironment)
-                            },
                         )
                     },
                 )

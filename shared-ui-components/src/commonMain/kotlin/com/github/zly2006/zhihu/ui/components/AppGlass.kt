@@ -42,18 +42,27 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 val LocalAppBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
-/** 仅由移到根 Scaffold 绘制的弹层读取。 */
+/** 当前 Scaffold 在正文录制层以外绘制菜单，可安全采样该正文。 */
 internal val LocalAppPopupBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+internal enum class AppMenuLayer { Root, SeparateWindow, WindowScaffold }
+internal val LocalAppMenuLayer = staticCompositionLocalOf { AppMenuLayer.Root }
 val LocalAppGlassEnabled = compositionLocalOf { false }
 
 fun appGlassRenderingSupported(): Boolean = isRuntimeShaderSupported()
 
 @Composable
-internal fun useMiuixGlassStyle(): Boolean =
-    settingSkinIsMiuix() &&
-        LocalMiuixStyle.current == MiuixStyle.HYPEROS_4 &&
-        LocalAppGlassEnabled.current &&
-        appGlassRenderingSupported()
+internal fun useMiuixHyperOS4Style(): Boolean = settingSkinIsMiuix() && LocalMiuixStyle.current == MiuixStyle.HYPEROS_4
+
+@Composable
+internal fun useMiuixGlassStyle(): Boolean = useMiuixHyperOS4Style() && LocalAppGlassEnabled.current && appGlassRenderingSupported()
+
+/** 控件已按风格选好；无采样源时由 H4 控件绘制自己的实心底色。 */
+@Composable
+internal fun miuixGlassBackdrop(popup: Boolean = false): LayerBackdrop? = when {
+    !LocalAppGlassEnabled.current || !appGlassRenderingSupported() || LocalAppMenuLayer.current == AppMenuLayer.SeparateWindow -> null
+    popup -> LocalAppBackdrop.current ?: LocalAppPopupBackdrop.current
+    else -> LocalAppBackdrop.current
+}
 
 @Composable
 fun Modifier.appGlassBlur(

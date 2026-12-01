@@ -78,43 +78,81 @@ data class ZhihuAccounts(
         get() = accounts.firstOrNull { it.id == activeAccountId }?.session ?: guestSession
 }
 
-class ZhihuAccountRepository(
-    private val file: Path,
+/** 文本存储负责平台读写；共享存储提交前必须同步核对上次读取的原文。 */
+interface ZhihuAccountStorage {
+    fun read(): String?
+    fun write(text: String, expectedText: String?)
+    fun clear(expectedText: String?)
+    fun observeChanges(onChanged: () -> Unit): AutoCloseable = AutoCloseable { }
+}
+
+class ZhihuAccountStorageChangedException : IllegalStateException("账号存储已被其他页面更改；本次操作未保存，请重试")
+
+class ZhihuAccountRepository private constructor(
+    private val storage: ZhihuAccountStorage,
+    val directory: Path?,
 ) {
-    val directory: Path get() = requireNotNull(file.parent)
+    constructor(file: Path) : this(AccountFileStorage(file), requireNotNull(file.parent))
+    constructor(storage: ZhihuAccountStorage) : this(storage, null)
+
+    private var lastText: String? = null
 
     fun loadAccounts(): ZhihuAccounts {
-        if (!SystemFileSystem.exists(file)) return ZhihuAccounts()
-        val text = SystemFileSystem.source(file).buffered().use { it.readString() }
-        return try {
-            val element = accountFileJson.parseToJsonElement(text)
-            require(element is JsonObject && element["accounts"] is JsonArray)
-            val loaded = accountFileJson.decodeFromString<ZhihuAccounts>(text)
-            val ids = loaded.accounts.map { it.id }
-            require(ids.all(String::isNotBlank) && ids.size == ids.toSet().size)
-            require(loaded.activeAccountId == null || loaded.activeAccountId in ids)
-            loaded
-        } catch (_: IllegalArgumentException) {
-            // 解析器异常可能含凭据片段；拒绝启动账号 store，不能降为空账号后覆盖原文件。
-            throw IllegalStateException("账号文件格式无效或不受支持；原文件未更改")
+        val text = storage.read()
+        val accounts = if (text == null) {
+            ZhihuAccounts()
+        } else {
+            try {
+                val element = accountFileJson.parseToJsonElement(text)
+                require(element is JsonObject && element["accounts"] is JsonArray)
+                val loaded = accountFileJson.decodeFromString<ZhihuAccounts>(text)
+                val ids = loaded.accounts.map { it.id }
+                require(ids.all(String::isNotBlank) && ids.size == ids.toSet().size)
+                require(loaded.activeAccountId == null || loaded.activeAccountId in ids)
+                loaded
+            } catch (_: IllegalArgumentException) {
+                // 解析器异常可能含凭据片段；拒绝启动账号 store，不能用空账号覆盖原值。
+                throw IllegalStateException("账号存储格式无效或不受支持；原始数据未更改")
+            }
         }
+        lastText = text
+        return accounts
     }
 
     fun saveAccounts(accounts: ZhihuAccounts) {
+        val text = accountFileJson.encodeToString(accounts)
+        storage.write(text, lastText)
+        lastText = text
+    }
+
+    fun clear() {
+        storage.clear(lastText)
+        lastText = null
+    }
+
+    fun observeChanges(onChanged: () -> Unit): AutoCloseable = storage.observeChanges(onChanged)
+}
+
+private class AccountFileStorage(private val file: Path) : ZhihuAccountStorage {
+    override fun read(): String? = if (SystemFileSystem.exists(file)) {
+        SystemFileSystem.source(file).buffered().use { it.readString() }
+    } else {
+        null
+    }
+
+    override fun write(text: String, expectedText: String?) {
         val directory = checkNotNull(file.parent)
         SystemFileSystem.createDirectories(directory)
         val temporary = Path(directory, file.name + ".tmp")
         try {
-            SystemFileSystem.sink(temporary).buffered().use { sink ->
-                sink.writeString(accountFileJson.encodeToString(accounts))
-            }
+            SystemFileSystem.sink(temporary).buffered().use { sink -> sink.writeString(text) }
             SystemFileSystem.atomicMove(temporary, file)
         } finally {
             SystemFileSystem.delete(temporary, mustExist = false)
         }
     }
 
-    fun clear() {
+    override fun clear(expectedText: String?) {
         SystemFileSystem.delete(file, mustExist = false)
     }
 }

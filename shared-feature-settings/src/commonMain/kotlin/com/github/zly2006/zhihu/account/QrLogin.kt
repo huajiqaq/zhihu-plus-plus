@@ -580,7 +580,7 @@ fun SharedQrLoginPane(
     }
 }
 
-/** 呈现与协议分离；浏览器的授权及提交仍由调用侧的用户操作触发。 */
+/** 二维码呈现复用各平台渲染器，协议与轮询统一由 SharedQrLoginPane 持有。 */
 @Composable
 internal fun QrLoginContent(
     bitmap: ImageBitmap?,

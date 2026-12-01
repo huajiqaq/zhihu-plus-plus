@@ -26,9 +26,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.rememberPopupPositionProviderAtPosition
+import com.github.zly2006.zhihu.ui.components.AppContextMenuPopup
 import com.github.zly2006.zhihu.ui.components.SegmentCreationRange
 import com.github.zly2006.zhihu.ui.components.SegmentSelectionMenu
 import com.github.zly2006.zhihu.ui.components.buildSegmentSelectionMenuActions
@@ -71,7 +71,7 @@ private class SegmentTextContextMenuRepresentation(
         val selected = selectionState.selectedText?.text.orEmpty()
         val range = selectionRange()
         val close = { state.status = ContextMenuState.Status.Closed }
-        Popup(
+        AppContextMenuPopup(
             popupPositionProvider = rememberPopupPositionProviderAtPosition(status.rect.center),
             onDismissRequest = close,
             properties = PopupProperties(focusable = true),

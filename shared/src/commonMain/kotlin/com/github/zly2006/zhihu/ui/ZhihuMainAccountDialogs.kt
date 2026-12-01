@@ -39,7 +39,6 @@ internal fun ZhihuMainAccountDialogs(
     val accountStore = rememberZhihuAccountStore()
     val accountClient = accountStore.client
     AccountVerificationDialogs(client = accountClient)
-    if (accountStore.usesBrowserSession) return
     val expiryPrompt by key(accountClient) { accountClient.expiryPrompt.collectAsState() }
     val verification by accountClient.verificationState.collectAsState()
     val http403Feedback by accountStore.http403Log.pendingFeedback.collectAsState()

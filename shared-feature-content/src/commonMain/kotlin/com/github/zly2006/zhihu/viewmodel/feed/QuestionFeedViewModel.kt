@@ -107,6 +107,9 @@ open class QuestionFeedViewModel(
                 throw CancellationException("加载已失效")
             }
             LocalHistoryStorage().add(Question(questionId, loadedQuestion.title))
+            if (generation != detailLoadGeneration || environment.httpClient() !== client) {
+                throw CancellationException("加载已失效")
+            }
             environment.recordContentOpenEvent(destination = question, questionId = questionId)
             currentCoroutineContext().ensureActive()
             if (generation != detailLoadGeneration || environment.httpClient() !== client) {
@@ -143,7 +146,7 @@ open class QuestionFeedViewModel(
             return item.copy(
                 authorName = target.author?.name ?: ContentStrings.unknownAuthor,
                 avatarSrc = target.author?.avatarUrl,
-                summary = target.excerpt,
+                summary = item.summary.takeIf { target.excerpt != null },
                 /** 旧 API 或广告数据可能缺少回答时间。 */
                 details = if (target.createdTime > 0) {
                     "${target.detailsText} · ${formatRelativeTime(target.createdTime)}"

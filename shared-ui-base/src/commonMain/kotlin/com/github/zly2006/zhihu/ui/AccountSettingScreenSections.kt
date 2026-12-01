@@ -20,17 +20,25 @@ package com.github.zly2006.zhihu.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DynamicFeed
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.MarkUnreadChatAlt
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
@@ -38,13 +46,25 @@ import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import com.github.zly2006.zhihu.i18n.AccountStrings
+import com.github.zly2006.zhihu.i18n.FeedStrings
 import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.navigation.Account
 import com.github.zly2006.zhihu.navigation.NavDestination
+import com.github.zly2006.zhihu.navigation.WriteAnswerChooser
+import com.github.zly2006.zhihu.navigation.WriteArticle
+import com.github.zly2006.zhihu.navigation.WritePin
+import com.github.zly2006.zhihu.navigation.WriteQuestion
+import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.theme.LocalAppTheme
 import com.github.zly2006.zhihu.theme.ThemeMode
 import com.github.zly2006.zhihu.theme.miuixThemeAvailable
@@ -227,6 +247,66 @@ internal fun AccountSettingLoginSection(
 }
 
 @Composable
+internal fun AccountSettingCreateSection(onNavigate: (NavDestination) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    SettingItemGroup {
+        SettingItem(
+            title = { Text(FeedStrings.create) },
+            icon = { AppIcon(Icons.Default.Add, contentDescription = null) },
+            onClick = { expanded = !expanded },
+            endAction = {
+                AppIcon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(AppDimens.SettingChevronSize),
+                    tint = LocalAppSkinTokens.current.onSurfaceVariantActions,
+                )
+            },
+            modifier = Modifier
+                .testTag(ACCOUNT_SETTINGS_CREATE_TAG)
+                .semantics { stateDescription = if (expanded) FeedStrings.expanded else FeedStrings.collapsed },
+        )
+        if (expanded) {
+            AccountCreateAction(
+                title = FeedStrings.askQuestion,
+                hint = FeedStrings.askQuestionHint,
+                icon = Icons.AutoMirrored.Default.HelpOutline,
+                tag = "question",
+            ) { onNavigate(WriteQuestion) }
+            AccountCreateAction(
+                title = FeedStrings.writeAnswer,
+                hint = FeedStrings.writeAnswerHint,
+                icon = Icons.Default.Edit,
+                tag = "answer",
+            ) { onNavigate(WriteAnswerChooser(defaultSelectedPage = 1)) }
+            AccountCreateAction(
+                title = FeedStrings.writeArticle,
+                hint = FeedStrings.writeArticleHint,
+                icon = Icons.Default.Description,
+                tag = "article",
+            ) { onNavigate(WriteArticle) }
+            AccountCreateAction(
+                title = FeedStrings.writePin,
+                hint = FeedStrings.writePinHint,
+                icon = Icons.Default.MarkUnreadChatAlt,
+                tag = "pin",
+            ) { onNavigate(WritePin()) }
+        }
+    }
+}
+
+@Composable
+private fun AccountCreateAction(title: String, hint: String, icon: ImageVector, tag: String, onClick: () -> Unit) {
+    SettingItem(
+        title = { Text(title) },
+        description = { Text(hint) },
+        icon = { AppIcon(icon, contentDescription = null) },
+        modifier = Modifier.testTag("$ACCOUNT_SETTINGS_CREATE_TAG.$tag"),
+        onClick = onClick,
+    )
+}
+
+@Composable
 internal fun AccountSettingSearch(
     onClick: () -> Unit,
 ) {
@@ -321,7 +401,6 @@ private fun SystemUpdateSummary(state: SystemUpdateState) {
 internal fun AccountSettingLogoutDialog(
     accountCount: Int,
     error: String?,
-    browserSession: Boolean = false,
     busy: Boolean = false,
     confirmEnabled: Boolean,
     onDismissRequest: () -> Unit,
@@ -334,9 +413,7 @@ internal fun AccountSettingLogoutDialog(
         text = {
             Column {
                 Text(
-                    if (browserSession) {
-                        AccountStrings.webSignOutConfirmation
-                    } else if (accountCount > 1) {
+                    if (accountCount > 1) {
                         ReaderStrings.signOutRemoveConfirmation
                     } else {
                         ReaderStrings.signOutConfirmation

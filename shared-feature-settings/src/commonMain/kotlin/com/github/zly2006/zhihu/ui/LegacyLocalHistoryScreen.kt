@@ -18,6 +18,9 @@
 package com.github.zly2006.zhihu.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,13 +33,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.data.HISTORY_RECORDING_ENABLED_KEY
+import com.github.zly2006.zhihu.data.HistoryType
 import com.github.zly2006.zhihu.data.LocalHistoryStorage
 import com.github.zly2006.zhihu.i18n.AccountStrings
 import com.github.zly2006.zhihu.navigation.LocalNavigator
@@ -48,34 +54,36 @@ import com.github.zly2006.zhihu.ui.components.AppDialog
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppEmptyState
-import com.github.zly2006.zhihu.ui.components.AppPageTitleBar
-import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.FeedCard
 import com.github.zly2006.zhihu.ui.components.FeedPullToRefresh
+import com.github.zly2006.zhihu.ui.components.HistoryScaffold
 import com.github.zly2006.zhihu.ui.components.HistorySelectAction
 import com.github.zly2006.zhihu.ui.components.HistorySelectableRow
 import com.github.zly2006.zhihu.ui.components.HistorySelectionBar
 import com.github.zly2006.zhihu.ui.components.HistoryTypeBadge
 import com.github.zly2006.zhihu.ui.components.HistoryTypeFilterRow
 import com.github.zly2006.zhihu.ui.components.PaginatedList
-import com.github.zly2006.zhihu.ui.components.appPageTitleBarScroll
+import com.github.zly2006.zhihu.ui.components.emptyRefreshViewport
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
-import com.github.zly2006.zhihu.ui.components.rememberAppPageTitleBarScrollState
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.viewmodel.feed.HistoryViewModel
 import com.github.zly2006.zhihu.viewmodel.rememberPaginationEnvironment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 const val LEGACY_LOCAL_HISTORY_BACK_BUTTON_TAG = "legacy_local_history_back_button"
 const val LEGACY_LOCAL_HISTORY_SCREEN_TAG = "legacy_local_history_screen"
 const val LEGACY_LOCAL_HISTORY_LIST_TAG = "legacy_local_history_list"
 
 @Composable
-fun LegacyLocalHistoryScreen() {
+internal fun LocalHistoryContent() {
     val navigator = LocalNavigator.current
     val model: HistoryViewModel = viewModel { HistoryViewModel() }
     val environment = rememberPaginationEnvironment(allowGuestAccess = true)
     val messages = rememberUserMessageSink()
+    val scope = rememberCoroutineScope()
+    val layoutDirection = LocalLayoutDirection.current
     val settings = rememberSettingsStore()
     val storage = remember { LocalHistoryStorage() }
     var recordingEnabled by rememberObservedSetting(settings, HISTORY_RECORDING_ENABLED_KEY) { getBoolean(HISTORY_RECORDING_ENABLED_KEY, true) }
@@ -89,52 +97,46 @@ fun LegacyLocalHistoryScreen() {
         ),
     ) { mutableStateOf(emptySet()) }
     var showDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val items = if (selectedType == null) model.displayItems else model.displayItems.filter { it.historyType == selectedType }
     val visibleKeys = items.mapTo(linkedSetOf()) { it.stableKey }
     val allSelected = visibleKeys.isNotEmpty() && visibleKeys.all { it in selectedKeys }
-    val pageTurnTarget = rememberPageTurnTarget(listState, enabled = !selectionMode && recordingEnabled && !showDelete)
-    val titleBarState = rememberAppPageTitleBarScrollState()
+    val pageTurnTarget = rememberPageTurnTarget(listState, enabled = !selectionMode && recordingEnabled && !showDelete && !deleting)
 
     if (recordingEnabled) RegisterReadingQueueSource(sourceId = "history:local", items = model.displayItems)
     LaunchedEffect(recordingEnabled) { model.refresh(environment) }
     val loadedKeys = model.displayItems.mapTo(hashSetOf()) { it.stableKey }
-    LaunchedEffect(loadedKeys, model.isLoading) {
-        if (!model.isLoading) selectedKeys = selectedKeys.intersect(loadedKeys)
+    LaunchedEffect(loadedKeys, model.isLoading, deleting) {
+        if (!model.isLoading && !deleting) selectedKeys = selectedKeys.intersect(loadedKeys)
     }
-    PlatformBackHandler(enabled = selectionMode && !showDelete) {
-        selectionMode = false
-        selectedKeys = emptySet()
+    val exitSelection = {
+        if (!deleting) {
+            selectionMode = false
+            selectedKeys = emptySet()
+        }
     }
+    PlatformBackHandler(enabled = deleting || (selectionMode && !showDelete), onBack = exitSelection)
 
-    AppScaffold(
-        modifier = Modifier.fillMaxSize().appPageTitleBarScroll(titleBarState).testTag(LEGACY_LOCAL_HISTORY_SCREEN_TAG),
-        topBar = {
-            AppPageTitleBar(
-                title = if (selectionMode) AccountStrings.historySelected(selectedKeys.size) else AccountStrings.historyLocalTitle,
-                scrollState = titleBarState,
-                onBack = if (selectionMode) {
-                    (
-                        {
-                            selectionMode = false
-                            selectedKeys = emptySet()
-                        }
-                    )
-                } else {
-                    navigator.onNavigateBack
-                },
-                backTag = LEGACY_LOCAL_HISTORY_BACK_BUTTON_TAG,
-                actions = {
-                    AppTextButton(text = if (recordingEnabled) AccountStrings.historyStopRecording else AccountStrings.historyStartRecording, onClick = {
-                        val enabled = !recordingEnabled
-                        storage.setRecordingEnabled(enabled)
-                        recordingEnabled = enabled
-                    }, modifier = Modifier.testTag("local_history_recording_toggle"))
-                    HistorySelectAction(selectionMode, {
-                        selectionMode = !selectionMode
-                        selectedKeys = emptySet()
-                    })
-                },
-            )
+    HistoryScaffold(
+        title = AccountStrings.historyLocalTitle,
+        selectedCount = selectedKeys.size.takeIf { selectionMode },
+        onBack = if (selectionMode || deleting) exitSelection else navigator.onNavigateBack,
+        backTag = LEGACY_LOCAL_HISTORY_BACK_BUTTON_TAG,
+        modifier = Modifier.testTag(LEGACY_LOCAL_HISTORY_SCREEN_TAG),
+        actions = {
+            AppTextButton(text = if (recordingEnabled) AccountStrings.historyStopRecording else AccountStrings.historyStartRecording, onClick = {
+                if (!deleting) {
+                    val enabled = !recordingEnabled
+                    storage.setRecordingEnabled(enabled)
+                    recordingEnabled = enabled
+                }
+            }, enabled = !deleting, modifier = Modifier.testTag("local_history_recording_toggle"))
+            HistorySelectAction(selectionMode, {
+                if (!deleting) {
+                    selectionMode = !selectionMode
+                    selectedKeys = emptySet()
+                }
+            }, enabled = !deleting)
         },
         bottomBar = {
             if (selectionMode) {
@@ -142,21 +144,35 @@ fun LegacyLocalHistoryScreen() {
                     selectedKeys.size,
                     visibleKeys.size,
                     allSelected,
-                    onSelectAll = { selectedKeys = if (allSelected) selectedKeys - visibleKeys else selectedKeys + visibleKeys },
-                    onDelete = { showDelete = true },
+                    onSelectAll = { if (!deleting) selectedKeys = if (allSelected) selectedKeys - visibleKeys else selectedKeys + visibleKeys },
+                    onDelete = { if (!deleting) showDelete = true },
+                    enabled = !deleting,
                 )
             }
         },
     ) { padding ->
-        FeedPullToRefresh(model, environment, padding = padding) {
-            Column(Modifier.fillMaxSize().padding(padding)) {
+        val showEmptyState = items.isEmpty() && !model.isLoading && model.errorMessage == null
+        FeedPullToRefresh(model, environment, padding = padding, scrollState = listState.takeUnless { showEmptyState }) { contentPadding ->
+            Column(
+                Modifier.fillMaxSize().padding(
+                    start = contentPadding.calculateStartPadding(layoutDirection),
+                    top = contentPadding.calculateTopPadding(),
+                    end = contentPadding.calculateEndPadding(layoutDirection),
+                ),
+            ) {
                 if (!recordingEnabled) Text(AccountStrings.historyLocalStopped, modifier = Modifier.padding(AppDimens.PageHorizontalPadding))
                 HistoryTypeFilterRow(selectedType, model.displayItems.mapNotNullTo(linkedSetOf()) { it.historyType }, {
-                    selectedType = it
-                    listState.requestScrollToItem(0)
-                })
-                if (items.isEmpty() && !model.isLoading && model.errorMessage == null) {
-                    AppEmptyState(AccountStrings.historyLocalEmpty, modifier = Modifier.weight(1f), icon = Icons.Default.History)
+                    if (!deleting) {
+                        selectedType = it
+                        listState.requestScrollToItem(0)
+                    }
+                }, enabled = !deleting)
+                if (showEmptyState) {
+                    AppEmptyState(
+                        AccountStrings.historyLocalEmpty,
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = contentPadding.calculateBottomPadding()).emptyRefreshViewport(),
+                        icon = Icons.Default.History,
+                    )
                 } else {
                     PaginatedList(
                         items = items,
@@ -166,33 +182,60 @@ fun LegacyLocalHistoryScreen() {
                             .fillMaxWidth()
                             .pageTurnViewportWithGuide(pageTurnTarget)
                             .testTag(LEGACY_LOCAL_HISTORY_LIST_TAG),
+                        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                         onLoadMore = {},
                         isEnd = { true },
                         isLoading = { model.isLoading },
                         loadError = { model.errorMessage },
-                        onRetry = { model.refresh(environment) },
+                        onRetry = { if (!deleting) model.refresh(environment) },
                         key = { it.stableKey },
                     ) { item ->
-                        val toggle = { selectedKeys = if (item.stableKey in selectedKeys) selectedKeys - item.stableKey else selectedKeys + item.stableKey }
+                        val selected = item.stableKey in selectedKeys
+                        val toggle = {
+                            if (!deleting) selectedKeys = if (item.stableKey in selectedKeys) selectedKeys - item.stableKey else selectedKeys + item.stableKey
+                        }
                         val card: @Composable () -> Unit = {
                             FeedCard(
                                 item,
                                 readingQueueSourceId = "history:local".takeUnless { selectionMode },
                                 titleTrailingContent = { HistoryTypeBadge(item.historyType, item.titleBadges) },
-                                onClick = if (selectionMode) ({ _, _ -> toggle() }) else null,
+                                previewActionLabel = (if (selected) AccountStrings.historyDeselectItem else AccountStrings.historySelectItem).takeIf { selectionMode },
+                                previewActionEnabled = !deleting,
+                                onClick = if (selectionMode) ({ _, _ -> toggle() }) else if (deleting) ({ _, _ -> }) else null,
                                 menuItems = { dismiss ->
-                                    AppDropdownMenuItem(text = { Text(AccountStrings.historyDeleteItem) }, onClick = {
-                                        dismiss()
-                                        try {
-                                            model.removeItems(setOf(item.stableKey))
-                                        } catch (e: Exception) {
-                                            messages.showShortMessage(AccountStrings.deleteFailedDetail(e.message))
+                                    AppDropdownMenuItem(text = { Text(AccountStrings.historyDeleteItem) }, enabled = !deleting, onClick = {
+                                        if (!deleting) {
+                                            deleting = true
+                                            dismiss()
+                                            scope.launch {
+                                                try {
+                                                    model.removeItems(setOf(item.stableKey))
+                                                    selectedKeys = selectedKeys - item.stableKey
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    messages.showShortMessage(AccountStrings.deleteFailedDetail(e.message))
+                                                } finally {
+                                                    deleting = false
+                                                }
+                                            }
                                         }
                                     })
                                 },
                             )
                         }
-                        if (selectionMode) HistorySelectableRow(item.stableKey in selectedKeys, toggle, card) else card()
+                        if (selectionMode) {
+                            HistorySelectableRow(
+                                selected,
+                                toggle,
+                                card,
+                                itemTitle = item.title,
+                                itemSummary = item.summary.takeIf { item.historyType == HistoryType.PIN },
+                                enabled = !deleting,
+                            )
+                        } else {
+                            card()
+                        }
                     }
                 }
             }
@@ -205,17 +248,27 @@ fun LegacyLocalHistoryScreen() {
             confirmText = AccountStrings.delete,
             dismissText = AccountStrings.cancel,
             destructive = true,
-            confirmEnabled = selectedKeys.isNotEmpty(),
+            confirmEnabled = !deleting && selectedKeys.isNotEmpty(),
             onDismissRequest = { showDelete = false },
             onDismiss = { showDelete = false },
             onConfirm = {
-                showDelete = false
-                try {
-                    model.removeItems(selectedKeys)
-                    selectionMode = false
-                    selectedKeys = emptySet()
-                } catch (e: Exception) {
-                    messages.showShortMessage(AccountStrings.deleteFailedDetail(e.message))
+                if (!deleting && selectedKeys.isNotEmpty()) {
+                    val keys = selectedKeys
+                    deleting = true
+                    showDelete = false
+                    scope.launch {
+                        try {
+                            model.removeItems(keys)
+                            selectionMode = false
+                            selectedKeys = emptySet()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            messages.showShortMessage(AccountStrings.deleteFailedDetail(e.message))
+                        } finally {
+                            deleting = false
+                        }
+                    }
                 }
             },
         )

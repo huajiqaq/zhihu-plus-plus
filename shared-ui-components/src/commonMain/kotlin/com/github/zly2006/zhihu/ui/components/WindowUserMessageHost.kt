@@ -47,7 +47,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.github.zly2006.zhihu.account.LocalZhihuAccountStore
-import com.github.zly2006.zhihu.platform.LocalWindowUserMessages
+import com.github.zly2006.zhihu.platform.LocalWindowUserMessagesOrNull
 import com.github.zly2006.zhihu.platform.UserMessageSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -72,7 +72,17 @@ internal class WindowUserMessageHostState(private val scope: CoroutineScope) : U
     /** 同帧能移动时保留动画；跨窗口关闭可能重建呈现，超时不归此 Host 所有。 */
     val content = movableContentOf<Modifier> { modifier ->
         Box(modifier) {
-            SnackbarHost(snackbar, Modifier.safeDrawingPadding().testTag(WINDOW_USER_MESSAGE_HOST_TAG))
+            val hostModifier = Modifier.safeDrawingPadding().testTag(WINDOW_USER_MESSAGE_HOST_TAG)
+            if (settingSkinIsMiuix()) {
+                // Miuix 自带 live region，不放进也会播报的 Material Host。
+                Box(hostModifier) {
+                    currentMessage?.let { message ->
+                        key(message) { MiuixPrimitives.snackbar(message, Modifier) }
+                    }
+                }
+            } else {
+                SnackbarHost(snackbar, hostModifier)
+            }
         }
     }
 
@@ -123,13 +133,13 @@ fun WindowUserMessageHost(
                 originalTimeoutMillis = originalTimeout,
                 containsIcons = true,
                 containsText = true,
-                containsControls = currentMessage.visuals.actionLabel != null,
+                containsControls = currentMessage.visuals.actionLabel != null || currentMessage.visuals.withDismissAction,
             ) ?: originalTimeout
             delay(timeout)
             currentMessage.dismiss()
         }
     }
-    CompositionLocalProvider(LocalWindowUserMessages provides host, LocalWindowUserMessageHost provides host) {
+    CompositionLocalProvider(LocalWindowUserMessagesOrNull provides host, LocalWindowUserMessageHost provides host) {
         Box(modifier.fillMaxSize()) {
             content()
             if (host.layers.isEmpty()) {

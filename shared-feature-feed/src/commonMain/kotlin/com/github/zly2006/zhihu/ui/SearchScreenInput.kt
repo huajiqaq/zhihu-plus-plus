@@ -17,42 +17,50 @@
 
 package com.github.zly2006.zhihu.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import com.github.zly2006.zhihu.i18n.FeedStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
-import com.github.zly2006.zhihu.ui.components.AppIconButton
+import com.github.zly2006.zhihu.ui.components.AppSearchClearButton
 import com.github.zly2006.zhihu.ui.components.AppSearchField
 import com.github.zly2006.zhihu.ui.components.AppTabRow
+import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.AppTopBar
-import com.github.zly2006.zhihu.ui.components.SettingItem
 import com.github.zly2006.zhihu.viewmodel.feed.SearchSuggestItem
 import com.github.zly2006.zhihu.viewmodel.feed.SearchTab
 
@@ -63,6 +71,7 @@ internal fun SearchScreenTopBar(
     searchPlaceholder: String,
     onSearch: () -> Unit,
     onBack: () -> Unit,
+    windowInsets: WindowInsets,
 ) {
     AppTopBar(
         title = {
@@ -73,36 +82,20 @@ internal fun SearchScreenTopBar(
                     .heightIn(min = AppDimens.TouchTarget)
                     .focusRequester(searchInputFocusRequester)
                     .testTag("search_input")
-                    .semantics { contentDescription = FeedStrings.searchContent },
+                    .semantics { contentDescription = searchPlaceholder },
                 placeholder = searchPlaceholder,
-                leadingIcon = {
-                    Box(
-                        modifier = Modifier.size(AppDimens.TouchTarget),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AppIcon(
-                            Icons.Default.Search,
-                            contentDescription = FeedStrings.search,
-                            tint = LocalAppSkinTokens.current.onSurfaceVariantActions,
-                            modifier = Modifier.size(AppDimens.Space20),
-                        )
-                    }
-                },
                 trailingIcon = if (searchText.text.isNotEmpty()) {
                     {
-                        AppIconButton(
-                            onClick = searchText::clearText,
+                        AppSearchClearButton(
+                            onClick = {
+                                searchText.clearText()
+                                searchInputFocusRequester.requestFocus()
+                            },
+                            contentDescription = FeedStrings.clearInput,
                             modifier = Modifier
                                 .size(AppDimens.TouchTarget)
                                 .testTag("search_clear_button"),
-                        ) {
-                            AppIcon(
-                                Icons.Default.Clear,
-                                contentDescription = FeedStrings.clearInput,
-                                tint = LocalAppSkinTokens.current.onSurfaceVariantActions,
-                                modifier = Modifier.size(AppDimens.Space20),
-                            )
-                        }
+                        )
                     }
                 } else {
                     null
@@ -113,6 +106,18 @@ internal fun SearchScreenTopBar(
         },
         onBack = onBack,
         backTag = SEARCH_SCREEN_BACK_BUTTON_TAG,
+        onTitleDoubleClick = null,
+        windowInsets = windowInsets,
+        actions = {
+            AppTextButton(
+                onClick = onSearch,
+                enabled = searchText.text.isNotBlank(),
+                modifier = Modifier.heightIn(min = AppDimens.TouchTarget).testTag("search_submit_button"),
+                contentPadding = PaddingValues(horizontal = AppDimens.Space8),
+            ) {
+                Text(FeedStrings.search, style = LocalAppSkinTokens.current.footnote1, maxLines = 1)
+            }
+        },
     )
 }
 
@@ -125,6 +130,9 @@ internal fun SearchScreenTabs(
         titles = SearchTab.entries.map { it.label },
         selectedIndex = searchTab.ordinal,
         onSelect = onSelect,
+        modifier = Modifier.testTag("search_tabs"),
+        scrollable = true,
+        secondary = true,
         testTags = SearchTab.entries.map { "search_tab_${it.name}" },
     )
 }
@@ -138,28 +146,62 @@ internal fun SearchScreenSuggestions(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("search_suggest_list"),
+        contentPadding = PaddingValues(horizontal = AppDimens.PageHorizontalPadding, vertical = AppDimens.Space4),
     ) {
         /** 响应可能包含重复建议词，以索引区分 key。 */
         itemsIndexed(suggestItems, key = { index, item -> "$index:${item.query}" }) { _, item ->
-            SettingItem(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(item.query, style = LocalAppSkinTokens.current.main, modifier = Modifier.weight(1f, fill = false))
-                        if (item.iconUrl.isNotEmpty()) {
-                            Spacer(Modifier.width(AppDimens.Space4))
-                            AsyncImage(
-                                model = item.iconUrl,
-                                contentDescription = item.label,
-                                modifier = Modifier.height(AppDimens.Space14),
-                            )
-                        }
-                    }
-                },
-                icon = { AppIcon(Icons.Default.Search, contentDescription = null) },
-                endAction = {},
+            SearchQueryRow(
+                query = item.query,
                 onClick = { onSelect(item.query) },
                 modifier = Modifier.testTag("search_suggest_${item.query}"),
-            )
+            ) {
+                if (item.iconUrl.isNotEmpty()) {
+                    AsyncImage(
+                        model = item.iconUrl,
+                        contentDescription = item.label,
+                        modifier = Modifier.widthIn(max = AppDimens.Space64).height(AppDimens.Space14),
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+internal fun SearchQueryRow(
+    query: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit = {
+        AppIcon(
+            Icons.Default.Search,
+            contentDescription = null,
+            tint = LocalAppSkinTokens.current.onSurfaceVariantActions,
+            modifier = Modifier.size(AppDimens.IconSizeCompact),
+        )
+    },
+    trailing: @Composable () -> Unit = {},
+) {
+    val skin = LocalAppSkinTokens.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = AppDimens.TouchTarget)
+            .clip(RoundedCornerShape(AppDimens.SmallCornerRadius))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = AppDimens.Space4, vertical = AppDimens.Space4),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(AppDimens.IconSizeMedium), contentAlignment = Alignment.Center) { leading() }
+        Text(
+            text = query,
+            modifier = Modifier.weight(1f),
+            style = skin.main,
+            color = skin.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        trailing()
     }
 }

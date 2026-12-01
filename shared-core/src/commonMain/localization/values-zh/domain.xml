@@ -56,7 +56,7 @@
     <string name="break_reminder_time">你已经连续浏览知乎 %1$s
 
 休息一下吧</string>
-    <string name="bridge_denied">请求不在本标签页授权范围内。请在“账号 → 登录”核对当前账号，并授权所需的私有读取、互动、创作或浏览历史权限。</string>
+    <string name="bridge_denied">浏览器请求桥拒绝了此请求，请检查目标地址或请求参数。</string>
     <string name="bridge_expired">浏览器的知乎登录已失效</string>
     <string name="bridge_guest">浏览器未登录知乎</string>
     <string name="bridge_missing">未检测到本机知乎请求桥</string>
@@ -67,17 +67,12 @@
     <string name="bridge_manager_version_unknown">脚本管理器版本缺失或无法识别，不能确认安全重定向能力。请更新 Tampermonkey 后刷新页面。</string>
     <string name="bridge_redirect_unsupported">当前 Tampermonkey 版本不能安全阻止重定向，请更新至 5.4 或更新版本后刷新页面。</string>
     <string name="bridge_request_api_missing">脚本管理器未提供 GM_xmlhttpRequest，请启用脚本的请求权限后刷新页面。</string>
-    <string name="bridge_cookie_api_missing">当前管理器未提供所需的 GM.cookie list/set/delete 接口，账号操作无法安全绑定会话；请启用该 API 权限或使用受支持的管理器。</string>
-    <string name="bridge_web_locks_missing">当前浏览器不支持 Web Locks，无法协调扫码会话写入；请改用官网登录。</string>
-    <string name="bridge_secure_random_missing">当前页面未提供安全的 randomUUID 接口，无法检查扫码 Cookie；请改用官网登录。</string>
-    <string name="bridge_cookie_attributes_unsupported">脚本管理器未能保留 HttpOnly、Secure 和仅限当前主机等必要 Cookie 属性，已停止扫码登录；请改用官网登录。</string>
-    <string name="bridge_gesture_required">点击授权已超时，或已安装的浏览器桥需要更新。请更新脚本、刷新页面后再次点击授权按钮。</string>
+    <string name="bridge_cookie_api_missing">当前管理器未提供 GM.cookie list/set 接口，请启用 Cookie API 权限以导入官网登录或打开账号验证。</string>
     <string name="browser_file_read_failed">浏览器无法读取所选文件</string>
     <string name="browser_direct_http_failed">浏览器无法完成请求，请检查服务器的 CORS 设置、HTTPS/TLS 证书和网络连接；浏览器未提供可区分的失败原因。</string>
     <string name="web_html_download_requested">已请求下载：%1$s，请在浏览器下载列表中确认</string>
     <string name="web_html_download_with_linked_images">已请求下载：%1$s，其中 %2$d 张图片仍需联网加载，请在浏览器下载列表中确认</string>
     <string name="web_export_resource_failed">浏览器无法读取导出资源</string>
-    <string name="browser_history_grant_expired">浏览历史的账号授权已失效。请先刷新当前账号，再在油猴菜单重新授权浏览历史。</string>
     <string name="cannot_create_download_directory">无法创建下载目录</string>
     <string name="cannot_create_download_file">无法创建下载文件</string>
     <string name="cannot_open_download_file">无法打开下载文件</string>
@@ -244,6 +239,7 @@
     <string name="notification_likes">赞同喜欢</string>
     <string name="notification_reply">回复了你的评论</string>
     <string name="notification_saves">收藏了我</string>
+    <string name="history_save_failed">未能保存本地浏览记录</string>
     <string name="operation_failed">操作失败：%1$s</string>
     <string name="paid_content_unavailable">获取失败，请检查是否开通会员或是否购买</string>
     <string name="pin_id">想法 %1$d</string>

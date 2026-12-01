@@ -60,6 +60,6 @@ enum class AnswerDoubleTapAction(
     companion object {
         fun fromPreference(value: String?): AnswerDoubleTapAction = entries.firstOrNull {
             it.preferenceValue == value
-        } ?: Ask
+        } ?: None
     }
 }

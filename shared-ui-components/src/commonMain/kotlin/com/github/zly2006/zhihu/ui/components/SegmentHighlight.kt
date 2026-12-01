@@ -33,12 +33,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -65,7 +62,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
@@ -415,7 +411,7 @@ fun SegmentSelectionToolbar(
     val targetHeight = LocalViewConfiguration.current.minimumTouchTargetSize.height
     val bounds = info.boundsInWindow
     val boundsWithHandles = bounds.copy(bottom = bounds.bottom + with(LocalDensity.current) { targetHeight.toPx() / 2f })
-    Popup(
+    AppContextMenuPopup(
         popupPositionProvider = remember(boundsWithHandles) { SegmentToolbarPositionProvider(boundsWithHandles) },
         onDismissRequest = actions::dismiss,
         properties = hrmSelectionToolbarPopupProperties,
@@ -488,6 +484,18 @@ fun buildSegmentSelectionMenuActions(
 
 @Composable
 fun SegmentSelectionMenu(actions: List<SegmentSelectionMenuItem>) {
+    if (settingSkinIsMiuix()) {
+        AppDropdownMenuContent(Modifier.testTag("segment_selection_menu")) {
+            actions.forEachIndexed { index, action ->
+                AppDropdownMenuItem(
+                    text = { Text(action.label) },
+                    onClick = action.onClick,
+                    modifier = Modifier.testTag("segment_selection_menu_item_$index"),
+                )
+            }
+        }
+        return
+    }
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -690,10 +698,7 @@ suspend fun toggleSegmentLike(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SegmentActionSheet(state: SegmentActionSheetState) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
-    )
+    val sheetState = rememberAppBottomSheetState()
     AppBottomSheet(onDismissRequest = state.onDismiss, sheetState = sheetState) {
         SegmentActionSheetContent(state, sheetState)
     }
@@ -701,7 +706,8 @@ fun SegmentActionSheet(state: SegmentActionSheetState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SegmentActionSheetContent(state: SegmentActionSheetState, sheetState: SheetState? = null) {
+fun SegmentActionSheetContent(state: SegmentActionSheetState, sheetState: AppBottomSheetState? = null) {
+    val materialSheet = sheetState?.materialState
     val highlight = state.highlight
     val textScrollState = rememberScrollState()
     val overflowTolerance = with(LocalDensity.current) { 1.dp.roundToPx() }
@@ -803,10 +809,10 @@ fun SegmentActionSheetContent(state: SegmentActionSheetState, sheetState: SheetS
             .maxIntrinsicHeight(constraints.maxWidth)
             .coerceAtMost(constraints.maxHeight)
         val naturalHeight = title.height + naturalTextHeight + actions.height + spacing * 2
-        val needsPartialExpansion = sheetState != null && naturalHeight > constraints.maxHeight / 2
+        val needsPartialExpansion = materialSheet != null && naturalHeight > constraints.maxHeight / 2
         val layoutHeight = if (needsPartialExpansion) constraints.maxHeight else naturalHeight.coerceAtMost(constraints.maxHeight)
         val visibleHeight = if (needsPartialExpansion) {
-            val sheetOffset = runCatching { sheetState.requireOffset() }
+            val sheetOffset = runCatching { checkNotNull(materialSheet).requireOffset() }
                 .getOrDefault(constraints.maxHeight.toFloat())
             (constraints.maxHeight - sheetOffset.roundToInt()).coerceIn(
                 minimumValue = title.height + actions.height + spacing * 2,

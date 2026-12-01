@@ -24,3 +24,6 @@ val LocalSelectedContentDestination = compositionLocalOf<NavDestination?> { null
 
 /** 双栏阅读区。 */
 val LocalIsDualPaneReading = compositionLocalOf { false }
+
+/** 当前导航条目在分栏的列表栏内，包括详情打开后保留的来源页。 */
+val LocalIsSplitListPane = compositionLocalOf { false }

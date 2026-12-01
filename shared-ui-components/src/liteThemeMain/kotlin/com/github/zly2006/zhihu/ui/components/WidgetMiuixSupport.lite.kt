@@ -19,6 +19,7 @@ package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 
 @Composable
 internal actual fun MiuixBottomBar(items: List<BottomBarItem>, modifier: Modifier, floating: Boolean): Unit =
@@ -34,5 +35,13 @@ internal actual fun MiuixDraggableRefreshButton(
     modifier: Modifier,
     opacityFraction: Float,
     compact: Boolean,
+    shape: Shape?,
+    content: @Composable () -> Unit,
+): Unit = error("Miuix theme widgets are not supported by the lite variant")
+
+@Composable
+internal actual fun MiuixPageTurnSurface(
+    modifier: Modifier,
+    opacityFraction: Float,
     content: @Composable () -> Unit,
 ): Unit = error("Miuix theme widgets are not supported by the lite variant")

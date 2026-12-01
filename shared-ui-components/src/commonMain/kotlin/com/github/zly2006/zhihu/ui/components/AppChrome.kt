@@ -18,7 +18,8 @@
 package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,6 +58,7 @@ import androidx.compose.material3.TwoRowsTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,9 +66,12 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +100,7 @@ fun AppScaffold(
         settingSkinIsMiuix() -> LocalAppSkinTokens.current.surface
         else -> MaterialTheme.colorScheme.background
     }
-    val backdrop = if (sampleContent) {
+    val backdrop = if (sampleContent && LocalAppGlassEnabled.current && appGlassRenderingSupported()) {
         val backdropSurface = if (surface.alpha == 0f) MaterialTheme.colorScheme.background else surface.copy(alpha = 1f)
         rememberLayerBackdrop {
             /** 不透明底色填满采样源，避免透明区域模糊后扩散成色块。 */
@@ -105,7 +110,8 @@ fun AppScaffold(
     } else {
         null
     }
-    CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+    val menuLayer = if (LocalAppMenuLayer.current == AppMenuLayer.Root) AppMenuLayer.Root else AppMenuLayer.WindowScaffold
+    CompositionLocalProvider(LocalAppMenuLayer provides menuLayer, LocalAppBackdrop provides backdrop, LocalAppPopupBackdrop provides backdrop) {
         AppScaffoldSkinHost(
             modifier = modifier,
             topBar = topBar,
@@ -165,14 +171,20 @@ fun AppTopBar(
     } else {
         TopAppBarDefaults.windowInsets
     },
+    onTitleDoubleClick: (() -> Unit)? = rememberPageTurnToStart(),
 ) {
     val leadingIcon: @Composable () -> Unit = {
         onBack?.let { AppBackButton(onClick = it, modifier = backTag?.let { tag -> Modifier.testTag(tag) } ?: Modifier) }
     }
+    val titleContent: @Composable () -> Unit = if (onTitleDoubleClick == null) {
+        title
+    } else {
+        { Box(Modifier.appTitleClickActions(onDoubleClick = onTitleDoubleClick)) { title() } }
+    }
 
     if (settingSkinIsMiuix()) {
         MiuixTopBar(
-            title = title,
+            title = titleContent,
             modifier = modifier,
             navigationIcon = leadingIcon,
             actions = actions,
@@ -183,7 +195,7 @@ fun AppTopBar(
     }
 
     val materialTitle: @Composable () -> Unit = {
-        ProvideTextStyle(MaterialTheme.typography.titleLarge, content = title)
+        ProvideTextStyle(MaterialTheme.typography.titleLarge, content = titleContent)
     }
 
     if (centered) {
@@ -228,6 +240,8 @@ fun AppPageTitleBar(
     colors: TopAppBarColors? = null,
     multilineTitle: Boolean = false,
     onTitleClick: (() -> Unit)? = null,
+    onExpandedTitleClick: (() -> Unit)? = null,
+    onTitleDoubleClick: (() -> Unit)? = rememberPageTurnToStart(),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val navigationIcon: @Composable () -> Unit = {
@@ -246,6 +260,8 @@ fun AppPageTitleBar(
             containerColor = colors?.containerColor ?: LocalAppSkinTokens.current.surfaceContainer,
             multilineTitle = multilineTitle,
             onTitleClick = onTitleClick,
+            onExpandedTitleClick = onExpandedTitleClick,
+            onTitleDoubleClick = onTitleDoubleClick,
             actions = actions,
         )
         return
@@ -304,7 +320,10 @@ fun AppPageTitleBar(
                             } else {
                                 Modifier
                             }
-                        ).then(onTitleClick?.let { Modifier.clickable(onClick = it) } ?: Modifier),
+                        ).appTitleClickActions(
+                            onClick = if (expanded) onExpandedTitleClick ?: onTitleClick else onTitleClick,
+                            onDoubleClick = onTitleDoubleClick,
+                        ),
                         style = if (expanded) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleLarge,
                         maxLines = if (expanded) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
@@ -334,7 +353,7 @@ fun AppPageTitleBar(
             Text(
                 text = title,
                 modifier = (titleTag?.let { Modifier.testTag(it) } ?: Modifier)
-                    .then(onTitleClick?.let { Modifier.clickable(onClick = it) } ?: Modifier),
+                    .appTitleClickActions(onClick = onTitleClick, onDoubleClick = onTitleDoubleClick),
             )
         },
         subtitle = subtitle?.takeIf { it.isNotBlank() }?.let { text -> { Text(text) } },
@@ -344,6 +363,30 @@ fun AppPageTitleBar(
         colors = glassAwareColors,
         scrollBehavior = scrollState?.m3e,
     )
+}
+
+/** 有单击操作时与双击共享同一次判定；仅回顶的标题保留独立的无障碍操作。 */
+@Composable
+fun Modifier.appTitleClickActions(
+    onClick: (() -> Unit)? = null,
+    onDoubleClick: (() -> Unit)? = null,
+): Modifier {
+    val withTap = when {
+        onClick != null -> combinedClickable(onClick = onClick, onDoubleClick = onDoubleClick)
+        onDoubleClick != null -> {
+            val latestDoubleClick = rememberUpdatedState(onDoubleClick)
+            pointerInput(Unit) { detectTapGestures(onDoubleTap = { latestDoubleClick.value() }) }
+        }
+        else -> this
+    }
+    if (onDoubleClick == null) return withTap
+    val backToTop = WidgetsStrings.backToTop
+    return withTap.semantics {
+        customActions = listOf(CustomAccessibilityAction(backToTop) {
+            onDoubleClick()
+            true
+        })
+    }
 }
 
 /** 旋转或折行只改变可折叠距离；保留折叠比例，未测量过的标题只钳制已有偏移。 */
@@ -361,6 +404,12 @@ class AppPageTitleBarScrollState internal constructor(
     fun collapse() {
         miuix.collapse()
         m3e.state.heightOffset = m3e.state.heightOffsetLimit
+    }
+
+    fun expand() {
+        miuix.expand()
+        m3e.state.heightOffset = 0f
+        m3e.state.contentOffset = 0f
     }
 }
 
@@ -386,6 +435,7 @@ fun AppCompactTopBar(
     backTag: String? = null,
     containerColor: Color? = null,
     centered: Boolean = false,
+    onTitleDoubleClick: (() -> Unit)? = rememberPageTurnToStart(),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val navigationIcon: @Composable () -> Unit = {
@@ -400,6 +450,7 @@ fun AppCompactTopBar(
             onBack = onBack,
             backTag = backTag,
             containerColor = containerColor,
+            onTitleDoubleClick = onTitleDoubleClick,
             actions = actions,
         )
         return
@@ -412,7 +463,8 @@ fun AppCompactTopBar(
     val titleContent: @Composable () -> Unit = {
         Text(
             text = title,
-            modifier = titleTag?.let { Modifier.testTag(it) } ?: Modifier,
+            modifier = (titleTag?.let { Modifier.testTag(it) } ?: Modifier)
+                .appTitleClickActions(onDoubleClick = onTitleDoubleClick),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

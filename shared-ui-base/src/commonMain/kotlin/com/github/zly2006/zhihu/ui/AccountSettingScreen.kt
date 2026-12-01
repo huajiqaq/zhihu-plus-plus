@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowOutward
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,21 +43,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import com.github.zly2006.zhihu.account.BrowserSessionStatus
 import com.github.zly2006.zhihu.account.ZhihuAccountClient
 import com.github.zly2006.zhihu.account.rememberZhihuAccountStore
-import com.github.zly2006.zhihu.i18n.AccountStrings
 import com.github.zly2006.zhihu.i18n.ReaderStrings
 import com.github.zly2006.zhihu.navigation.Account
 import com.github.zly2006.zhihu.navigation.Collections
+import com.github.zly2006.zhihu.navigation.HistoryRoute
 import com.github.zly2006.zhihu.navigation.LocalNavigator
 import com.github.zly2006.zhihu.navigation.NavDestination
 import com.github.zly2006.zhihu.navigation.Notification
-import com.github.zly2006.zhihu.navigation.OnlineHistoryRoute
 import com.github.zly2006.zhihu.navigation.Person
 import com.github.zly2006.zhihu.navigation.WebPage
 import com.github.zly2006.zhihu.navigation.requestLoginNavigation
@@ -65,6 +65,7 @@ import com.github.zly2006.zhihu.platform.rememberPlainTextClipboard
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.reading.isReadingPlayerSupported
+import com.github.zly2006.zhihu.ui.components.AppBottomSheet
 import com.github.zly2006.zhihu.ui.components.AppDimens
 import com.github.zly2006.zhihu.ui.components.AppIcon
 import com.github.zly2006.zhihu.ui.components.AppScaffold
@@ -73,6 +74,7 @@ import com.github.zly2006.zhihu.ui.components.SettingItemGroup
 import com.github.zly2006.zhihu.ui.components.SettingsContent
 import com.github.zly2006.zhihu.ui.components.appGroupedPageBackground
 import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
+import com.github.zly2006.zhihu.ui.components.rememberAppBottomSheetState
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.ui.subscreens.BOTTOM_BAR_ITEMS_PREFERENCE_KEY
 import com.github.zly2006.zhihu.ui.subscreens.PREF_FONT_SIZE
@@ -86,6 +88,7 @@ import com.github.zly2006.zhihu.updater.UpdateStep
 import com.github.zly2006.zhihu.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -105,6 +108,8 @@ const val ACCOUNT_SETTINGS_SHORTCUT_COLLECTIONS_TAG = "accountSettings.shortcutC
 const val ACCOUNT_SETTINGS_SHORTCUT_SUBSCRIPTIONS_TAG = "accountSettings.shortcutSubscriptions"
 const val ACCOUNT_SETTINGS_SHORTCUT_NOTIFICATION_TAG = "accountSettings.shortcutNotification"
 const val ACCOUNT_SETTINGS_SHORTCUT_HISTORY_TAG = "accountSettings.shortcutHistory"
+const val ACCOUNT_SETTINGS_CREATE_TAG = "accountSettings.create"
+const val ACCOUNT_SETTINGS_SHEET_TAG = "accountSettings.sheet"
 const val ACCOUNT_SETTINGS_APPEARANCE_TAG = "accountSettings.appearance"
 const val ACCOUNT_SETTINGS_READING_TAG = "accountSettings.reading"
 const val ACCOUNT_SETTINGS_RECOMMEND_TAG = "accountSettings.recommend"
@@ -122,26 +127,79 @@ fun AccountSettingScreen(
     onDismissRequest: () -> Unit = {},
     refreshAccountProfileOnEnter: Boolean = true,
     isActive: Boolean = true,
-) {
-    val navigator = LocalNavigator.current
-    val navigateAway: (NavDestination) -> Unit = { destination ->
+) = AccountSettingContent(
+    innerPadding = innerPadding,
+    unreadCount = unreadCount,
+    showUnreadBadge = showUnreadBadge,
+    refreshAccountProfileOnEnter = refreshAccountProfileOnEnter,
+    isActive = isActive,
+    onLeave = { action ->
         onDismissRequest()
-        navigator.onNavigate(destination)
+        action()
+    },
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountSettingSheet(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    unreadCount: Int = 0,
+    showUnreadBadge: Boolean = true,
+) {
+    if (!visible) return
+    val sheetState = rememberAppBottomSheetState()
+    val onDismiss by rememberUpdatedState(onDismissRequest)
+    var dismissed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var navigationJob by remember { mutableStateOf<Job?>(null) }
+
+    fun dismissOnce(afterDismiss: (() -> Unit)? = null) {
+        if (dismissed || sheetState.isVisible) return
+        dismissed = true
+        onDismiss()
+        afterDismiss?.invoke()
+    }
+
+    AppBottomSheet(
+        onDismissRequest = { dismissOnce() },
+        modifier = Modifier.testTag(ACCOUNT_SETTINGS_SHEET_TAG),
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        AccountSettingContent(
+            innerPadding = PaddingValues(AppDimens.ElevationNone),
+            unreadCount = unreadCount,
+            showUnreadBadge = showUnreadBadge,
+            onLeave = { action ->
+                if (!dismissed && navigationJob?.isActive != true) {
+                    navigationJob = scope.launch {
+                        if (sheetState.hide()) {
+                            currentCoroutineContext().ensureActive()
+                            dismissOnce(action)
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AccountSettingContent(
+    innerPadding: PaddingValues,
+    unreadCount: Int,
+    showUnreadBadge: Boolean,
+    refreshAccountProfileOnEnter: Boolean = true,
+    isActive: Boolean = true,
+    onLeave: (action: () -> Unit) -> Unit,
+) {
+    val navigator by rememberUpdatedState(LocalNavigator.current)
+    val navigateAway: (NavDestination) -> Unit = { destination ->
+        onLeave { navigator.onNavigate(destination) }
     }
     val accountStore = rememberZhihuAccountStore()
     val accountClient = accountStore.client
-    val browserSessionFailure = if (accountStore.usesBrowserSession) {
-        val status by accountStore.browserSessionStatus.collectAsState()
-        when (status) {
-            BrowserSessionStatus.MissingBridge -> AccountStrings.webSessionMissingBridge
-            BrowserSessionStatus.Expired -> AccountStrings.webSessionExpired
-            BrowserSessionStatus.Denied -> AccountStrings.webSessionDenied
-            BrowserSessionStatus.Unavailable -> AccountStrings.webSessionUnavailable
-            else -> null
-        }
-    } else {
-        null
-    }
     val verification by accountClient.verificationState.collectAsState()
     val accountState = rememberAccountSettingsAccountState()
     val settings = rememberSettingsStore()
@@ -205,7 +263,7 @@ fun AccountSettingScreen(
     }
 
     LaunchedEffect(updateState) {
-        if (accountStore.usesBrowserSession) return@LaunchedEffect
+        if (accountStore.isBrowserPlatform) return@LaunchedEffect
         when (val state = updateState) {
             is SystemUpdateState.UpdateAvailable -> {
                 val versionType = if (state.isNightly) ReaderStrings.nightlyRelease else ReaderStrings.stableRelease
@@ -237,7 +295,7 @@ fun AccountSettingScreen(
                 if (data.login) {
                     AccountProfileCard(
                         data = data,
-                        refresh = if (browserSessionFailure == null) profileRefresh else ProfileRefresh.Idle,
+                        refresh = profileRefresh,
                         onRetryRefresh = { profileRetryKey++ },
                         onOpenProfile = {
                             navigateAway(
@@ -271,20 +329,18 @@ fun AccountSettingScreen(
                             )
                         },
                         onOpenNotification = { navigateAway(Notification) },
-                        onOpenHistory = { navigateAway(OnlineHistoryRoute) },
+                        onOpenHistory = { navigateAway(HistoryRoute()) },
                     )
                 }
-                if (!data.login || browserSessionFailure != null) {
+                if (!data.login) {
                     AccountSettingLoginSection(
-                        showHistoryShortcut = !data.login && showHistoryShortcut,
-                        description = browserSessionFailure,
-                        onLogin = {
-                            onDismissRequest()
-                            requestLoginNavigation()
-                        },
-                        onOpenHistory = { navigateAway(OnlineHistoryRoute) },
+                        showHistoryShortcut = showHistoryShortcut,
+                        onLogin = { onLeave(::requestLoginNavigation) },
+                        onOpenHistory = { navigateAway(HistoryRoute()) },
                     )
                 }
+
+                AccountSettingCreateSection(onNavigate = navigateAway)
 
                 SettingItemGroup { PlatformLinkActions() }
 
@@ -331,7 +387,6 @@ fun AccountSettingScreen(
         AccountSettingLogoutDialog(
             accountCount = accountStore.accounts.size,
             error = logoutError?.let { ReaderStrings.logoutFailed(it) },
-            browserSession = accountStore.usesBrowserSession,
             busy = signingOut,
             confirmEnabled = !signingOut && accountStore.client === owner && !verification.blocksSessionChange,
             onDismissRequest = {

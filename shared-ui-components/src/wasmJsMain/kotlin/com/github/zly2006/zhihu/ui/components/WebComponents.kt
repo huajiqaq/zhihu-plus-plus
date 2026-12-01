@@ -22,7 +22,11 @@ package com.github.zly2006.zhihu.ui.components
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.PopupProperties
 import com.github.zly2006.zhihu.i18n.DomainStrings
 import com.github.zly2006.zhihu.i18n.WidgetsStrings
@@ -33,8 +37,44 @@ import com.github.zly2006.zhihu.nlp.OfflineKeywordEngine
 import com.github.zly2006.zhihu.nlp.offlineKeywordEngine
 import com.github.zly2006.zhihu.nlp.offlineKeywordWeightExtractor
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
+import kotlinx.browser.window
+import org.w3c.dom.events.Event
 
 internal actual val hrmSelectionToolbarPopupProperties = PopupProperties(focusable = true)
+
+@Composable
+actual fun platformPrefersRefreshButton(): Boolean = browserPrefersRefreshButton(
+    window.navigator.userAgent,
+    mobileHint(),
+    maxTouchPoints(),
+    fine = browserPointerMatches("(any-pointer: fine)"),
+    coarse = browserPointerMatches("(any-pointer: coarse)"),
+)
+
+@Composable
+internal actual fun platformAllowsListFloatingControls(tabletSized: Boolean): Boolean {
+    val mobile = browserUsesMobileUserAgent()
+    return browserAllowsListFloatingControls(mobile, !mobile && browserPointerMatches("(any-pointer: fine)"), tabletSized)
+}
+
+@Composable
+private fun browserPointerMatches(query: String): Boolean {
+    val media = remember(query) { window.matchMedia(query) }
+    var matches by remember(media) { mutableStateOf(media.matches) }
+    DisposableEffect(media) {
+        val update: (Event) -> Unit = { matches = media.matches }
+        media.addEventListener("change", update)
+        onDispose { media.removeEventListener("change", update) }
+    }
+    return matches
+}
+
+/** Android 也报告 Linux，桌面模式的 iPad 报告 Macintosh。连接鼠标不改变移动设备身份。 */
+fun browserUsesMobileUserAgent(): Boolean = isMobileBrowserUa(window.navigator.userAgent, mobileHint(), maxTouchPoints())
+
+private fun mobileHint(): Boolean = js("navigator.userAgentData?.mobile === true")
+
+private fun maxTouchPoints(): Int = js("navigator.maxTouchPoints || 0")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
