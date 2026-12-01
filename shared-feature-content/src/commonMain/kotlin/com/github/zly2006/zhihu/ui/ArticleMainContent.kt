@@ -245,9 +245,7 @@ internal fun ArticleMainContent(
                         ArticleContentTitle(displayTitle, skin, onOpenQuestion, onTitleDoubleClick)
                     }
                     if (viewModel.authorName.isNotBlank()) {
-                        ReadingAuthorSurface(useCards) {
-                            ArticleMainHeader(viewModel, navigator, environment)
-                        }
+                        ArticleMainHeader(viewModel, navigator, environment, useCards)
                     }
                     val ipInfo = viewModel.ipInfo?.takeIf { article.type == ArticleType.Answer && it.isNotBlank() }
                     if (hasBody || ipInfo != null) {

@@ -43,7 +43,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -104,6 +103,7 @@ import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockConfirmDialog
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockRequest
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockType
 import com.github.zly2006.zhihu.ui.components.FeedCard
+import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.ui.components.FeedPullToRefresh
 import com.github.zly2006.zhihu.ui.components.NoOpPagerNestedScrollConnection
 import com.github.zly2006.zhihu.ui.components.PaginatedList
@@ -114,7 +114,6 @@ import com.github.zly2006.zhihu.ui.components.pageTurnViewportWithGuide
 import com.github.zly2006.zhihu.ui.components.rememberNestedHorizontalPagerConnection
 import com.github.zly2006.zhihu.ui.components.rememberPageTurnTarget
 import com.github.zly2006.zhihu.ui.components.settingSkinIsMiuix
-import com.github.zly2006.zhihu.ui.components.usesFeedCards
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 import com.github.zly2006.zhihu.viewmodel.feed.BaseFeedViewModel
 import com.github.zly2006.zhihu.viewmodel.feed.FollowPinViewModel
@@ -335,18 +334,10 @@ fun FollowingUsersRow(
     LaunchedEffect(isActive, refreshing) {
         if (isActive && model.errorMessage == null && (refreshing || model.users.isEmpty())) model.load(environment)
     }
-    val useCards = usesFeedCards()
-    val isMiuix = settingSkinIsMiuix()
-    val bandColor = if (isMiuix) skin.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
-    val gutter = AppDimens.FeedCardContentHorizontalPadding +
-        if (isMiuix) AppDimens.FeedCardHorizontalPaddingMiuix else AppDimens.FeedCardHorizontalPaddingM3e
-    Column(
-        Modifier.fillMaxWidth().then(if (useCards) Modifier.background(bandColor) else Modifier),
-    ) {
+    FeedItemSurface {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = gutter, vertical = AppDimens.Space8)
                 .testTag("following_users_status"),
             horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
             verticalAlignment = Alignment.CenterVertically,
@@ -379,7 +370,7 @@ fun FollowingUsersRow(
                 error,
                 style = skin.footnote2,
                 color = skin.error,
-                modifier = Modifier.padding(horizontal = gutter, vertical = AppDimens.Space4),
+                modifier = Modifier.padding(vertical = AppDimens.Space4),
             )
         }
         if (model.users.isNotEmpty()) {
@@ -390,7 +381,7 @@ fun FollowingUsersRow(
                         .fillMaxWidth()
                         .testTag(FOLLOWING_USERS_ROW_TAG)
                         .nestedScroll(FollowingUsersHorizontalBoundary),
-                    contentPadding = PaddingValues(horizontal = gutter, vertical = AppDimens.Space8),
+                    contentPadding = PaddingValues(top = AppDimens.Space8),
                     horizontalArrangement = Arrangement.spacedBy(AppDimens.Space12),
                 ) {
                     items(model.users, key = { it.actor.id }) { user ->
@@ -426,9 +417,6 @@ fun FollowingUsersRow(
                     }
                 }
             }
-        }
-        if (!useCards) {
-            HorizontalDivider(thickness = AppDimens.DividerThickness, color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }

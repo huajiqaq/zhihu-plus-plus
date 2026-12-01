@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -72,10 +73,12 @@ import com.github.zly2006.zhihu.util.formatFullDateTime
 import com.github.zly2006.zhihu.viewmodel.ArticleViewModel
 import com.github.zly2006.zhihu.viewmodel.PaginationEnvironment
 
-/** 只包围作者行，在两种样式下保持与正文左缘对齐。 */
+/** 作者行整体提供点击反馈，元数据留在容器外，关注按钮独立处理点击。 */
 @Composable
 internal fun ReadingAuthorSurface(
     useCards: Boolean,
+    onAuthorClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardInset = AppDimens.Space8
@@ -89,9 +92,16 @@ internal fun ReadingAuthorSurface(
         )
     }
     if (useCards) {
-        AppCard(Modifier.fillMaxWidth().padding(horizontal = cardInset)) { authorContent() }
+        AppCard(
+            modifier = modifier.fillMaxWidth().padding(horizontal = cardInset),
+            onClick = onAuthorClick,
+        ) { authorContent() }
     } else {
-        Column(Modifier.fillMaxWidth()) {
+        Column(
+            modifier.fillMaxWidth().then(
+                if (onAuthorClick != null) Modifier.contentClickable(shape = RectangleShape, onClick = onAuthorClick) else Modifier,
+            ),
+        ) {
             authorContent()
             HorizontalDivider(thickness = AppDimens.DividerThickness)
         }
@@ -123,25 +133,31 @@ internal fun ArticleMainHeader(
     viewModel: ArticleViewModel,
     navigator: Navigator,
     environment: PaginationEnvironment,
+    useCards: Boolean,
 ) {
-    ReadingByline(
-        name = viewModel.authorName,
-        avatarUrl = viewModel.authorAvatarSrc,
-        avatarDescription = ContentStrings.authorAvatar,
-        headline = viewModel.authorBio,
-        badge = viewModel.authorBadge,
-        enabled = viewModel.authorId.isNotBlank() || viewModel.authorUrlToken.isNotBlank(),
-        onAuthorClick = {
-            navigator.onNavigate(Person(viewModel.authorId, viewModel.authorUrlToken, viewModel.authorName))
+    ReadingAuthorSurface(
+        useCards = useCards,
+        onAuthorClick = if (viewModel.authorId.isNotBlank() || viewModel.authorUrlToken.isNotBlank()) {
+            { navigator.onNavigate(Person(viewModel.authorId, viewModel.authorUrlToken, viewModel.authorName)) }
+        } else {
+            null
         },
     ) {
-        if (viewModel.canFollowAuthor) {
-            ReadingAuthorFollowButton(
-                following = viewModel.authorIsFollowing,
-                changing = viewModel.authorFollowChanging,
-                onClick = { viewModel.toggleAuthorFollow(environment) },
-                modifier = Modifier.testTag(ARTICLE_AUTHOR_FOLLOW_TAG),
-            )
+        ReadingByline(
+            name = viewModel.authorName,
+            avatarUrl = viewModel.authorAvatarSrc,
+            avatarDescription = ContentStrings.authorAvatar,
+            headline = viewModel.authorBio,
+            badge = viewModel.authorBadge,
+        ) {
+            if (viewModel.canFollowAuthor) {
+                ReadingAuthorFollowButton(
+                    following = viewModel.authorIsFollowing,
+                    changing = viewModel.authorFollowChanging,
+                    onClick = { viewModel.toggleAuthorFollow(environment) },
+                    modifier = Modifier.testTag(ARTICLE_AUTHOR_FOLLOW_TAG),
+                )
+            }
         }
     }
 }
@@ -270,9 +286,6 @@ internal fun ReadingByline(
     avatarDescription: String,
     headline: String,
     badge: OfficialBadge?,
-    onAuthorClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
     maxLines: Int = 1,
     trailing: @Composable () -> Unit,
 ) {
@@ -289,11 +302,10 @@ internal fun ReadingByline(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = modifier
+            modifier = Modifier
                 .widthIn(min = minimumWidth)
                 .weight(1f)
-                .heightIn(min = AppDimens.TouchTarget)
-                .contentClickable(enabled = enabled, onClick = onAuthorClick),
+                .heightIn(min = AppDimens.TouchTarget),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val avatarModifier = Modifier

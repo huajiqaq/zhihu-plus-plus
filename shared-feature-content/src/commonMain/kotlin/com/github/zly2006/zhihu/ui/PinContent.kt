@@ -127,16 +127,18 @@ internal fun PinContent(
                 }
             }
         }
-        ReadingAuthorSurface(useCards) {
+        ReadingAuthorSurface(
+            useCards = useCards,
+            onAuthorClick = { navigator.onNavigate(Person(pin.author.id, pin.author.urlToken, pin.author.name)) },
+            modifier = Modifier.testTag(PIN_SCREEN_AUTHOR_TAG),
+        ) {
             ReadingByline(
                 name = pin.author.name,
                 avatarUrl = pin.author.avatarUrl,
                 avatarDescription = ContentStrings.avatar,
                 headline = pin.author.headline,
                 badge = pin.author.badgeV2.officialBadge(),
-                modifier = Modifier.testTag(PIN_SCREEN_AUTHOR_TAG),
                 maxLines = Int.MAX_VALUE,
-                onAuthorClick = { navigator.onNavigate(Person(pin.author.id, pin.author.urlToken, pin.author.name)) },
             ) {
                 if (canFollowAuthor) {
                     ReadingAuthorFollowButton(
