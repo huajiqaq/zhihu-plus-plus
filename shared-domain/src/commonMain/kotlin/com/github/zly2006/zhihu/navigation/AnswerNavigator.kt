@@ -240,15 +240,26 @@ abstract class AnswerNavigator(
  * 从问题详情页当前回答序列中导航。
  *
  * 优先使用进入详情时已加载的前后回答队列；本地队列耗尽后，再按当前排序继续请求问题 feeds。
+ *
+ * @param initialNextUrl 空字符串表示来源已耗尽；未提供地址且没有本地后续回答时才请求首页。
  */
 class QuestionAnswerNavigator(
     val questionId: Long,
     initialNextAnswers: List<Article> = emptyList(),
     initialPreviousAnswers: List<Article> = emptyList(),
-    initialNextUrl: String = "",
+    initialNextUrl: String? = null,
     private val order: String? = null,
     environment: ZhihuApiEnvironment,
     private val displaySettings: () -> FeedDisplaySettings = { FeedDisplaySettings(platformSettingsStore()) },
+    private val readOpenedAnswerIds: suspend (List<Long>) -> Set<Long> = { ids ->
+        ContentOpenEventSupport
+            .getAlreadyOpenedContentIds(
+                database = getContentFilterDatabase(),
+                content = ids.map { ContentType.ANSWER to it.toString() },
+            ).mapNotNull { key ->
+                key.substringAfter(':', "").toLongOrNull()
+            }.toSet()
+    },
 ) : AnswerNavigator(null, environment) {
     private val pendingInitialNextAnswers = ArrayDeque<Article>().also { deque ->
         initialNextAnswers
@@ -260,14 +271,14 @@ class QuestionAnswerNavigator(
     private val previousQueue = mutableStateListOf<Article>().also { list ->
         list.addAll(initialPreviousAnswers.filter { it.type == ArticleType.Answer })
     }
-    private var nextUrl: String = initialNextUrl
+    private var nextUrl: String = initialNextUrl.orEmpty()
     private val enqueuedNextIds = mutableSetOf<Long>()
     private val enqueuedPrevIds = mutableSetOf<Long>().also { set ->
         set.addAll(previousQueue.map { it.id })
     }
     private val knownOpenedIds = mutableSetOf<Long>()
     private var initialNextAnswersProcessed = false
-    private var nextSourceExhausted = false
+    private var nextSourceExhausted = initialNextUrl == "" && !hasInitialNextAnswers
     private val fetchedUrls = mutableSetOf<String>()
     private val destinationsMutex = Mutex()
 
@@ -358,7 +369,9 @@ class QuestionAnswerNavigator(
                 } ?: AnswerNavigatorPage(emptyList(), "")
                 val paging = response?.get("paging")?.jsonObject
                 val isEnd = (paging?.get("is_end") ?: paging?.get("isEnd"))?.jsonPrimitive?.booleanOrNull == true
-                fetchedNextUrl = page.nextUrl.takeUnless { isEnd }
+                /** 仅原始空页表示耗尽，过滤或去重后没有候选仍须继续分页。 */
+                val isEmptyPage = response?.get("data")?.jsonArray?.isEmpty() == true
+                fetchedNextUrl = page.nextUrl.takeUnless { isEnd || isEmptyPage }
                 val settings = displaySettings()
                 page.items.mapNotNull { feed ->
                     if (feed.target !is Feed.AnswerTarget) return@mapNotNull null
@@ -377,14 +390,7 @@ class QuestionAnswerNavigator(
                         id !in knownOpenedIds
                 }.toList()
             if (idsToLookup.isNotEmpty()) {
-                knownOpenedIds += openedAnswerIdsReaderForTesting?.invoke(idsToLookup)
-                    ?: ContentOpenEventSupport
-                        .getAlreadyOpenedContentIds(
-                            database = getContentFilterDatabase(),
-                            content = idsToLookup.map { ContentType.ANSWER to it.toString() },
-                        ).mapNotNull { key ->
-                            key.substringAfter(':', "").toLongOrNull()
-                        }.toSet()
+                knownOpenedIds += readOpenedAnswerIds(idsToLookup)
             }
             val partition = ContentOpenEventSupport.partitionQuestionAnswerCandidates(
                 candidates = candidates,
@@ -470,8 +476,6 @@ class QuestionAnswerNavigator(
         }
     }
 }
-
-var openedAnswerIdsReaderForTesting: (suspend (List<Long>) -> Set<Long>)? = null
 
 /**
  * 从收藏夹中导航回答。
