@@ -47,7 +47,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.NotificationManagerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import com.github.zly2006.zhihu.data.ZHIHU_ANDROID_USER_AGENT
 import com.github.zly2006.zhihu.data.currentAndroidApplicationContext
 import com.github.zly2006.zhihu.data.isZhihuRequestHost
 import com.github.zly2006.zhihu.ui.components.setupUpWebviewClient
@@ -185,16 +184,12 @@ private fun configureWebLogin(
 ) {
     webView.setupUpWebviewClient()
     webView.settings.javaScriptEnabled = true
+    webView.settings.userAgentString = ZHIHU_DESKTOP_USER_AGENT
     webView.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(
             view: WebView?,
             request: WebResourceRequest,
-        ): Boolean {
-            if (request.url.toString() == ZHIHU_HOME_URL) {
-                webView.settings.userAgentString = ZHIHU_ANDROID_USER_AGENT
-            }
-            return request.url?.scheme == "zhihu"
-        }
+        ): Boolean = request.url?.scheme == "zhihu"
 
         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest, errorResponse: WebResourceResponse) {
             onHttpError(request, errorResponse)
