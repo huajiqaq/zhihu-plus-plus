@@ -17,13 +17,12 @@
 
 package com.github.zly2006.zhihu.viewmodel.filter
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-import kotlin.time.Clock
+import com.github.zly2006.zhihu.viewmodel.currentEpochMillis
+import kotlinx.serialization.Serializable
 
-@Entity(tableName = BlockedQuestionAuthor.TABLE_NAME)
+@Serializable
 data class BlockedQuestionAuthor(
-    @PrimaryKey val userId: String,
+    val userId: String,
     val userName: String,
     val urlToken: String? = null,
     val avatarUrl: String? = null,
@@ -33,5 +32,3 @@ data class BlockedQuestionAuthor(
         const val TABLE_NAME = "blocked_question_authors"
     }
 }
-
-private fun currentEpochMillis(): Long = Clock.System.now().toEpochMilliseconds()

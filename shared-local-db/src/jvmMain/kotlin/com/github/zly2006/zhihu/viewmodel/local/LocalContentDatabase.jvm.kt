@@ -20,9 +20,17 @@ package com.github.zly2006.zhihu.viewmodel.local
 import androidx.room.Room
 import java.io.File
 
-fun getLocalContentDatabase(databaseFile: File): LocalContentDatabase =
+private val desktopLocalContentDatabase by lazy {
+    getLocalContentDatabase(
+        File(File(System.getProperty("user.home"), ".zhihu-plus"), "local-content.db").also { it.parentFile?.mkdirs() },
+    )
+}
+
+actual fun getLocalContentDatabase(): LocalContentDatabase = desktopLocalContentDatabase
+
+fun getLocalContentDatabase(databaseFile: File): RoomLocalContentDatabase =
     buildLocalContentDatabase(
-        Room.databaseBuilder<LocalContentDatabase>(
+        Room.databaseBuilder<RoomLocalContentDatabase>(
             name = databaseFile.absolutePath,
         ),
     )

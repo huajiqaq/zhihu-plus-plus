@@ -17,19 +17,12 @@
 
 package com.github.zly2006.zhihu.viewmodel.filter
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-import kotlin.time.Clock
+import com.github.zly2006.zhihu.viewmodel.currentEpochMillis
+import kotlinx.serialization.Serializable
 
-/**
- * 屏蔽主题实体
- */
-@Entity(tableName = "blocked_topics")
+@Serializable
 data class BlockedTopic(
-    @PrimaryKey
     val topicId: String,
     val topicName: String,
     val addedTime: Long = currentEpochMillis(),
 )
-
-private fun currentEpochMillis(): Long = Clock.System.now().toEpochMilliseconds()
