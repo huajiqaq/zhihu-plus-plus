@@ -1,0 +1,20 @@
+name: Xcode 27 Runner Probe
+on:
+  push:
+    branches: [ci/xcode-27-probe-20261203]
+permissions: {}
+jobs:
+  availability:
+    name: Allocate Xcode 27 runner
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - name: Check host and Xcode only
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          printf '%s\n' 'Runner allocated; no checkout, project build, or application test was performed.' >> "$GITHUB_STEP_SUMMARY"
