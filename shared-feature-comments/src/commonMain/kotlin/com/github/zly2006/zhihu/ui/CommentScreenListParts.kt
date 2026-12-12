@@ -55,6 +55,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.zly2006.zhihu.data.CommentSortOrder
 import com.github.zly2006.zhihu.i18n.CommentsStrings
 import com.github.zly2006.zhihu.navigation.SegmentCommentHolder
+import com.github.zly2006.zhihu.runtime.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.theme.AppSkinTokens
 import com.github.zly2006.zhihu.ui.components.AppAlertDialog
 import com.github.zly2006.zhihu.ui.components.AppButton
@@ -235,6 +236,8 @@ internal fun CommentScreenRow(
     onChildCommentClick: ((parent: CommentItem, row: CommentItem) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val userMessages = rememberUserMessageSink()
+
     @Composable
     fun SwipeableComment(row: CommentItem) {
         val data = row.item
@@ -257,11 +260,11 @@ internal fun CommentScreenRow(
                         }?.let(sentenceQuotes::get),
                 isLiked = liked,
                 likeCount = likeCount,
-                isLikeLoading = viewModel.isLikeLoading,
+                isLikeLoading = viewModel.isLikePending(data.id),
                 toggleLike = {
-                    viewModel.toggleLikeComment(data, paginationEnvironment) {
-                        liked = !liked
-                        likeCount += if (liked) 1 else -1
+                    viewModel.toggleLikeComment(data, paginationEnvironment, userMessages::showShortMessage) { selected ->
+                        liked = selected
+                        likeCount = (likeCount + if (selected) 1 else -1).coerceAtLeast(0)
                         data.liked = liked
                         data.likeCount = likeCount
                     }

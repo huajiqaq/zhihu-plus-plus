@@ -117,8 +117,15 @@ internal fun CommunityCreditsScreen() {
     var attempt by remember { mutableIntStateOf(0) }
     val snapshot by produceState<LoadState<CommunityCreditsSnapshot>>(LoadState.Loading, attempt) {
         value = LoadState.Loading
+        val bytes = try {
+            Res.readBytes("files/community-credits.json")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            value = LoadState.Failed { ReaderStrings.communityCreditsDataUnavailable }
+            return@produceState
+        }
         value = try {
-            val bytes = Res.readBytes("files/community-credits.json")
             withContext(Dispatchers.Default) {
                 val data = Json.decodeFromString<CommunityCreditsSnapshot>(bytes.decodeToString(throwOnInvalidSequence = true))
                 LoadState.Ready(data.copy(pullRequests = data.pullRequests.ranked(), issues = data.issues.ranked()))
@@ -126,7 +133,8 @@ internal fun CommunityCreditsScreen() {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            LoadState.Failed(ReaderStrings.communityCreditsDataUnavailable)
+            // 同一份内置数据无法通过重复解码修复；只有读取失败时才提供重试。
+            LoadState.Failed(retryable = false) { ReaderStrings.communityCreditsDataUnavailable }
         }
     }
 

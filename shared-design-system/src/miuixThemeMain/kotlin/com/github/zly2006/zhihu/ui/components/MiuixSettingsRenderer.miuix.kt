@@ -200,7 +200,7 @@ internal actual object MiuixSettingsRenderer {
             options.mapIndexed { index, label -> AppSelectionOption(label, summary = summaries?.getOrNull(index)) }
         }
         Box {
-            MiuixPrimitives.selectionDropdown(
+            MiuixMenus.selectionDropdown(
                 options = entries,
                 selectedIndex = selectedIndex,
                 enabled = canSelect,

@@ -83,7 +83,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil3.compose.AsyncImage
-import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.Feed
 import com.github.zly2006.zhihu.data.target
 import com.github.zly2006.zhihu.i18n.FeedStrings
@@ -98,14 +97,12 @@ import com.github.zly2006.zhihu.ui.components.ActivityStatsRow
 import com.github.zly2006.zhihu.ui.components.AppBackButton
 import com.github.zly2006.zhihu.ui.components.AppBadge
 import com.github.zly2006.zhihu.ui.components.AppDimens
-import com.github.zly2006.zhihu.ui.components.AppDropdownMenuItem
 import com.github.zly2006.zhihu.ui.components.AppScaffold
 import com.github.zly2006.zhihu.ui.components.AppSpinner
 import com.github.zly2006.zhihu.ui.components.AppTabRow
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockConfirmDialog
 import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockRequest
-import com.github.zly2006.zhihu.ui.components.FeedAuthorBlockType
 import com.github.zly2006.zhihu.ui.components.FeedCard
 import com.github.zly2006.zhihu.ui.components.FeedItemSurface
 import com.github.zly2006.zhihu.ui.components.FeedPullToRefresh
@@ -406,7 +403,7 @@ private fun FollowingUsersRow(
                 )
                 Text(
                     when {
-                        person != null -> FeedStrings.openProfileFromSelectedAvatar
+                        selectedUser != null -> FeedStrings.openProfileFromSelectedAvatar
                         model.users.isNotEmpty() -> FeedStrings.followedPeopleActivity(model.users.size)
                         model.isLoading -> FeedStrings.loadingActivity
                         model.errorMessage != null -> FeedStrings.activityUnavailable
@@ -416,20 +413,25 @@ private fun FollowingUsersRow(
                     color = skin.onSurfaceVariantSummary,
                 )
             }
-            if (person != null) {
-                if (selectedUser != null) {
-                    val actorId = selectedUser.actor.id
-                    AppTextButton(
-                        text = if (selectedUser.isSpecialFollow) FeedStrings.cancelSpecialFollow else FeedStrings.specialFollow,
-                        onClick = {
-                            model.toggleSpecialFollow(environment, actorId) {
-                                userMessages.showMessage(FeedStrings.specialFollowUpdateFailed, UserMessageDuration.Short)
-                            }
-                        },
-                        enabled = isActive && !model.isUpdatingSpecialFollow(actorId),
-                        modifier = Modifier.testTag("following_user_special_follow"),
-                    )
-                }
+            if (selectedUser != null) {
+                val actorId = selectedUser.actor.id
+                AppTextButton(
+                    text = if (selectedUser.isSpecialFollow) FeedStrings.cancelSpecialFollow else FeedStrings.specialFollow,
+                    onClick = {
+                        model.toggleSpecialFollow(environment, actorId) {
+                            userMessages.showMessage(FeedStrings.specialFollowUpdateFailed, UserMessageDuration.Short)
+                        }
+                    },
+                    enabled = isActive && !model.isUpdatingSpecialFollow(actorId),
+                    modifier = Modifier.testTag("following_user_special_follow"),
+                )
+            } else if (person != null) {
+                AppTextButton(
+                    text = FeedStrings.viewProfile,
+                    onClick = { navigator.onNavigate(Person(person.id, person.urlToken, person.name)) },
+                    enabled = isActive,
+                    modifier = Modifier.testTag("following_user_profile"),
+                )
             } else if (model.isLoading) {
                 AppSpinner(size = AppDimens.InlineSpinnerSize)
             } else {
@@ -566,18 +568,9 @@ private fun FollowFeedScreen(
     var cachedScrollToTopTrigger by remember { mutableIntStateOf(scrollToTopTrigger) }
 
     LaunchedEffect(scrollToTopTrigger, isActive, activity) {
-        val action = topLevelReselectAction(
-            triggerDelta = scrollToTopTrigger - cachedScrollToTopTrigger,
-            isAtTop = visibleListState.firstVisibleItemIndex == 0 && visibleListState.firstVisibleItemScrollOffset == 0,
-        )
+        val delta = scrollToTopTrigger - cachedScrollToTopTrigger
         cachedScrollToTopTrigger = scrollToTopTrigger
-        if (isActive) {
-            when (action) {
-                TopLevelReselectAction.Refresh -> (activity?.model ?: viewModel).refresh(environment)
-                TopLevelReselectAction.ScrollToTop -> visibleListState.animateScrollToItem(0)
-                null -> {}
-            }
-        }
+        if (isActive) visibleListState.handleTabReselect(delta) { (activity?.model ?: viewModel).refresh(environment) }
     }
 
     LaunchedEffect(viewModel, isActive, activity == null) {
@@ -689,54 +682,14 @@ private fun FollowFeedScreen(
                     showSourceLabel = !recommendation,
                     detailsContent = activityTarget?.let { target -> { FollowActivityDetails(target) } },
                     menuItems = { dismissMenu ->
-                        AppDropdownMenuItem(
-                            text = { Text(FeedStrings.blockUser) },
-                            onClick = {
-                                dismissMenu()
-                                viewModel.handleBlockUser(environment, userMessages, item) { authorInfo ->
-                                    feedAuthorBlockRequest = FeedAuthorBlockRequest(
-                                        FeedAuthorBlockType.CONTENT_AUTHOR,
-                                        authorInfo.first,
-                                        authorInfo.second,
-                                    )
-                                }
-                            },
+                        FeedBlockMenuItems(
+                            item = item,
+                            viewModel = viewModel,
+                            paginationEnvironment = environment,
+                            userMessages = userMessages,
+                            dismissMenu = dismissMenu,
+                            onAuthorBlockRequest = { feedAuthorBlockRequest = it },
                         )
-                        val canBlockQuestionAuthor = when (item.feed?.target) {
-                            is Feed.AnswerTarget, is Feed.QuestionTarget -> true
-                            else -> item.raw is DataHolder.Answer || item.raw is DataHolder.Question
-                        }
-                        if (canBlockQuestionAuthor) {
-                            AppDropdownMenuItem(
-                                text = { Text(FeedStrings.blockQuestionAuthor) },
-                                onClick = {
-                                    dismissMenu()
-                                    viewModel.handleBlockQuestionAuthor(environment, userMessages, item) { authorInfo ->
-                                        feedAuthorBlockRequest = FeedAuthorBlockRequest(
-                                            FeedAuthorBlockType.QUESTION_AUTHOR,
-                                            authorInfo.first,
-                                            authorInfo.second,
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                        val topics = when (val raw = item.raw) {
-                            is DataHolder.Answer -> raw.question.topics
-                            is DataHolder.Question -> raw.topics
-                            is DataHolder.Article -> raw.topics ?: emptyList()
-                            is DataHolder.Pin -> raw.topics ?: emptyList()
-                            else -> emptyList()
-                        }
-                        topics.forEach { topic ->
-                            AppDropdownMenuItem(
-                                text = { Text(FeedStrings.blockTopic(topic.name)) },
-                                onClick = {
-                                    dismissMenu()
-                                    viewModel.handleBlockTopic(environment, userMessages, topic.id, topic.name)
-                                },
-                            )
-                        }
                     },
                 )
             }

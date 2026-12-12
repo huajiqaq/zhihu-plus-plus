@@ -192,17 +192,7 @@ fun DailyScreen(
     }
 
     AccountLaunchedEffect(scrollToTopTrigger, isActive) {
-        val action = topLevelReselectAction(
-            triggerDelta = scrollToTopTrigger - cachedScrollToTopTrigger,
-            isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0,
-        )
-        if (isActive) {
-            when (action) {
-                TopLevelReselectAction.Refresh -> doRefresh()
-                TopLevelReselectAction.ScrollToTop -> listState.animateScrollToItem(0)
-                null -> {}
-            }
-        }
+        if (isActive) listState.handleTabReselect(scrollToTopTrigger - cachedScrollToTopTrigger, doRefresh)
         cachedScrollToTopTrigger = scrollToTopTrigger
     }
 
